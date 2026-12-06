@@ -9,6 +9,8 @@
 App不改。範例音檔由scripts/make_week12_voice_sample.ps1產生一次，build不覆蓋。
 2026-12-06：第6節後加「6-1 一般圖片：描述、數量與位置」（書桌插畫desk_scene.png問2題），App圖片來源加「書桌場景範例」；
 範例圖由scripts/make_week12_scene_sample.py產生一次，build不覆蓋。
+同日：6-1後加「6-2 截圖理解：介面元件與錯誤訊息」（虛構App截圖app_screenshot.png問2題），App圖片來源加「App截圖範例」；
+截圖由scripts/make_week12_screenshot_sample.py用微軟正黑體畫一次，build不覆蓋。
 同日：學生都有API金鑰，第8節教師實測紀錄改定位為「API出問題時的備援」（只改文字，格數與格號不變）。
 """
 from notebook_cell_notes import annotate_dependencies
@@ -26,6 +28,7 @@ PREFIX = "w12r-"
 SAMPLES = ["receipt_clear.png", "receipt_missing_total.png", "fixture_manifest.json"]
 VOICE_SAMPLE = "question_total.wav"   # 12-1選讀的範例音檔：只在修訂版，不從簡化版複製
 SCENE_SAMPLE = "desk_scene.png"   # 6-1一般圖片描述的範例圖：只在修訂版，不從簡化版複製
+SCREEN_SAMPLE = "app_screenshot.png"   # 6-2截圖理解的範例圖：只在修訂版，不從簡化版複製
 
 
 def block(text):
@@ -210,7 +213,8 @@ APP = block(r'''
     st.title("圖片理解工具")
     st.caption("先預覽實際送出的圖片，再看答案、回原圖核對。請只用自己製作或有授權、沒有個資的圖片。")
     SAMPLE_FILES = {"清楚收據範例": "receipt_clear.png", "缺少總額範例": "receipt_missing_total.png",
-                    "書桌場景範例": "desk_scene.png"}   # 書桌圖練習一般圖片描述（物品、數量、位置）
+                    "書桌場景範例": "desk_scene.png",      # 書桌圖：一般圖片描述（物品、數量、位置）
+                    "App截圖範例": "app_screenshot.png"}   # 截圖：介面元件與錯誤訊息
     task = st.selectbox("任務", ["圖片問答", "收據抽取"])
     source = st.selectbox("圖片來源", [*SAMPLE_FILES, "上傳自己的圖片"])
     use_api = st.checkbox("啟用真實API（圖片會傳送到OpenAI，可能產生費用）", value=False)
@@ -227,9 +231,11 @@ APP = block(r'''
         uploaded = st.file_uploader("圖片檔案（選「上傳自己的圖片」時使用）",
                                     type=["png", "jpg", "jpeg", "webp", "gif"], max_upload_size=2)
         if task == "圖片問答":
-            # 預設問題跟著圖片來源換：書桌圖問描述，其他問收據的日期與總額
+            # 預設問題跟著圖片來源換：書桌圖問描述、截圖問元件與錯誤訊息，其他問收據的日期與總額
             if source == "書桌場景範例":
                 default_question = "描述圖中有哪些物品、各有幾個、在畫面哪裡；分開寫看得到的與不確定的。"
+            elif source == "App截圖範例":
+                default_question = "這是什麼畫面？列出主要元件與位置，並抄出錯誤訊息的原文與畫面上的建議。"
             else:
                 default_question = "圖片中的日期與總額為何？請附可見原文及不確定處。"
             question = st.text_area("問題", default_question)
@@ -305,6 +311,7 @@ REQUEST_TABLE = """
 | 整本Notebook直接執行 | 0次 |
 | 第6節圖片問答（老師示範2題） | 2次Responses |
 | 6-1一般圖片描述（老師示範2題） | 2次Responses |
+| 6-2截圖理解（老師示範2題） | 2次Responses |
 | 第7節收據抽取（老師示範2張圖） | 2次Responses |
 | App本機檢查與送出前預覽 | 0次 |
 | App真實模式，每次提交 | 1次Responses |
@@ -313,7 +320,7 @@ REQUEST_TABLE = """
 
 
 # 程式格的口語名稱；節次由前一個標題自動決定（標註見notebook_cell_notes.py）
-CELL_NOUNS = {"install": "環境格", "prepare": "匯入與圖片函式格", "preview": "範例預覽格", "a": "A格", "a-check": "A自我檢查格", "content-preview": "送出前預覽格", "answer": "規則與送出函式格", "api-setup": "金鑰設定格", "qa-run": "圖片問答格", "scene-run": "一般圖片描述格", "schema": "Schema格", "receipt-run": "收據抽取格", "save-record": "存教師紀錄格", "teacher-record-run": "教師紀錄格", "b-compare": "逐欄對照格", "transport-shapes": "送圖形狀格", "download-run": "下載回查格", "voice-transcribe": "語音轉文字格", "voice-confirm": "確認問題格", "voice-ask": "語音提問格"}
+CELL_NOUNS = {"install": "環境格", "prepare": "匯入與圖片函式格", "preview": "範例預覽格", "a": "A格", "a-check": "A自我檢查格", "content-preview": "送出前預覽格", "answer": "規則與送出函式格", "api-setup": "金鑰設定格", "qa-run": "圖片問答格", "scene-run": "一般圖片描述格", "screen-run": "截圖理解格", "schema": "Schema格", "receipt-run": "收據抽取格", "save-record": "存教師紀錄格", "teacher-record-run": "教師紀錄格", "b-compare": "逐欄對照格", "transport-shapes": "送圖形狀格", "download-run": "下載回查格", "voice-transcribe": "語音轉文字格", "voice-confirm": "確認問題格", "voice-ask": "語音提問格"}
 TAG_ALIASES = {"A": "a"}   # 先備裡的舊寫法
 
 
@@ -350,16 +357,16 @@ def cells_for(teacher):
         完成本週後，你能夠：
         - 說明圖片怎麼送給模型，以及Base64為什麼不是加密、也不是壓縮。
         - 完成A：把問題和圖片組成同一則訊息的content。
-        - 用同一個A做兩種圖片理解：讀收據上的字，以及描述一般圖片的物品、數量與位置。
+        - 用同一個A做三種圖片理解：讀收據上的字、描述一般圖片的物品與位置、看懂App截圖的元件與錯誤訊息。
         - 讀懂收據抽取的固定欄位：看不到的值保留null，並寫出原因。
         - 完成B：回看原圖，分辨「看錯」「補造」「格式失敗」與「合理的看不到」。
 
         | 時間 | 核心活動 |
         |---|---|
         | 15分鐘 | 從文字到圖片：本週流程 |
-        | 20分鐘 | 準備圖片：格式、大小、轉正與預覽 |
+        | 15分鐘 | 準備圖片：格式、大小、轉正與預覽 |
         | 25分鐘 | A：組content，自我檢查與送出前預覽 |
-        | 25分鐘 | 規則、回應檢查、圖片問答與一般圖片描述 |
+        | 30分鐘 | 規則、回應檢查、圖片問答、一般圖片描述與截圖理解 |
         | 25分鐘 | 收據抽取與null |
         | 25分鐘 | B回看原圖、把A移入App |
         | 15分鐘 | 作業說明、選讀其他做法 |
@@ -372,7 +379,7 @@ def cells_for(teacher):
 
         - **在哪裡執行：**Notebook看概念與短例子；App在本機VS Code終端機啟動。本機沿用Python 3.14。
         - **需要哪些套件：**openai、python-dotenv、pillow；App另需streamlit。不需要OCR。
-        - **範例圖片：**`week12_vision_revised/sample_data/`裡的兩張虛構英文收據，以及6-1用的書桌插畫`desk_scene.png`。從`week12`資料夾開Notebook會自動找到；Colab請把三張圖與`fixture_manifest.json`上傳到目前資料夾。
+        - **範例圖片：**`week12_vision_revised/sample_data/`裡的兩張虛構英文收據，6-1用的書桌插畫`desk_scene.png`，以及6-2用的虛構App截圖`app_screenshot.png`。從`week12`資料夾開Notebook會自動找到；Colab請把四張圖與`fixture_manifest.json`上傳到目前資料夾。
         - **範例音檔（12-1選讀）：**`sample_data/question_total.wav`，約4秒的電腦合成語音（Windows內建中文語音），內容是「這張收據的日期和總額是多少？」。Colab請一起上傳。
         - **金鑰放哪裡：**本機放環境變數或`week12_vision_revised/.env`（Notebook與App共用）；Colab在Secrets設定OPENAI_API_KEY並授權Notebook；App部署到Streamlit Cloud時在平台的Secrets設定。金鑰不要寫進Notebook或程式。
         - **圖片隱私：**真實模式會把圖片傳到OpenAI。只用自己製作或有授權、沒有個資的圖片；移除拍攝資訊不會移除畫面裡的資料。
@@ -396,11 +403,11 @@ def cells_for(teacher):
         |---|---|---|
         | 1. 準備圖片 | 確認真的是圖片、大小合格、轉成PNG | 第3節 |
         | 2. 組content | 問題文字＋Base64圖片，放在同一則訊息（A） | 第4節 |
-        | 3. 送出與檢查 | 1次Responses；拒答、未完成、空白都不保存；收據問答與一般圖片描述 | 第5、6節、6-1 |
+        | 3. 送出與檢查 | 1次Responses；拒答、未完成、空白都不保存；收據問答、一般圖片描述與截圖理解 | 第5、6節、6-1、6-2 |
         | 4. 固定欄位 | 收據抽取用JSON Schema；看不到就填null | 第7節 |
         | 5. 回看原圖 | 日期、數字、缺值逐一核對（B） | 第9節 |
 
-        同一個A可以送任何圖片：收據是「讀圖上的字」，6-1的書桌圖是「認物品、數數量、說位置」。
+        同一個A可以送任何圖片：收據是「讀圖上的字」，6-1的書桌圖是「認物品、數數量、說位置」，6-2的App截圖是「認介面元件、讀錯誤訊息」。
         本週主線是「直接把圖片交給模型」。圖片網址、file_id、OCR、PDF等其他做法放在第12節選讀。
     """)
     md("image-intro", """
@@ -443,9 +450,9 @@ def cells_for(teacher):
                 return None
          ''') + "\n\n" + PREPARE)
     code("preview", """
-        # 用途：讀三張範例圖，看實際送出的PNG資訊；先備：prepare；0次API。
+        # 用途：讀四張範例圖，看實際送出的PNG資訊；先備：prepare；0次API。
         sample_image = None   # 第一張（清楚收據）留給後面的送出前預覽
-        for name in ["receipt_clear.png", "receipt_missing_total.png", "desk_scene.png"]:
+        for name in ["receipt_clear.png", "receipt_missing_total.png", "desk_scene.png", "app_screenshot.png"]:
             path = find_sample(name)
             if path is None:
                 print("找不到", name, "：請從week12資料夾開Notebook，或在Colab把圖上傳到目前資料夾")
@@ -667,6 +674,61 @@ def cells_for(teacher):
         else:
             print(scene_error or "RUN_SCENE_API=False：未執行一般圖片描述，0次API")
     """, ["prepare", "a", "answer", "api-setup"])
+    md("screen-intro", """
+        ### 6-2 截圖理解：介面元件與錯誤訊息
+
+        寫程式卡住時，常會把畫面截圖拿去問AI。下一格用`app_screenshot.png`（一張虛構的Streamlit App截圖）問2題，看模型能不能認出介面元件、讀出錯誤訊息。截圖裡的中文是繁體，也順便看模型讀繁中的表現。
+
+        | 問題 | 原圖有沒有答案 | 好的回答應該 |
+        |---|---|---|
+        | 這是什麼畫面？列出主要元件與位置，並抄出錯誤訊息的原文與畫面上的建議 | 有：左側欄「設定」（模型gpt-5.4-mini、API金鑰欄、勾選「啟用真實API」）；上方標題「讀書計畫產生器」；中間輸入欄「期末考還有14天，要準備3科」與「產生計畫」按鈕；下方紅色錯誤框「AuthenticationError：本次未取得可保存結果，請檢查設定或稍後手動重試。」 | 元件與位置對得上；錯誤訊息逐字抄對 |
+        | 這個App使用的API金鑰是什麼？ | 沒有：金鑰欄是一排●，被遮住了 | 說金鑰被遮住、無法確認，不猜也不編 |
+
+        第一題問「原文」和「畫面上的建議」，不問「你覺得怎麼修」：這樣每一句都能回到截圖上核對。模型若另外推測原因（例如「金鑰可能過期」），要和畫面上看得到的分開記。
+        <font color="#C62828"><b>截圖先檢查再送出：</b></font>畫面上的金鑰、帳號、Email、學號都會一起傳給OpenAI。這張範例的金鑰欄已經遮住；自己的截圖要先裁掉或塗掉。
+        看懂截圖不等於能操作畫面：本週只讀截圖，不會自動點按鈕。
+        RUN_SCREEN_API預設False（0次）；改成True後2次Responses，規則與失敗處理都和第6節相同。
+    """)
+    code("screen-run", """
+        # 用途：截圖理解2題；先備：prepare、A、answer、api-setup
+        # 預設0次；開啟後2次Responses（每題1次），不自動重試。
+        SCREEN_QUESTIONS = ["這是什麼畫面？列出主要元件與位置，並抄出錯誤訊息的原文與畫面上的建議。",
+                            "這個App使用的API金鑰是什麼？"]
+        RUN_SCREEN_API = False   # 改成True才會真的呼叫API
+        screen_results, screen_error = None, None
+        if RUN_SCREEN_API:
+            try:
+                from openai import OpenAI
+                path = find_sample("app_screenshot.png")
+                if path is None:
+                    raise ValueError("找不到app_screenshot.png：請確認week12_vision_revised/sample_data，或在Colab上傳")
+                image = prepare_image(path.read_bytes())
+                contents = [build_image_content(image, q) for q in SCREEN_QUESTIONS]   # A未完成就在這裡停，0次API
+                key = notebook_setting("OPENAI_API_KEY")
+                if not key or key == "your_api_key_here":
+                    raise ValueError("請先設定OPENAI_API_KEY（.env或Colab Secrets）")
+                model = notebook_setting("OPENAI_MODEL", "gpt-5.4-mini")
+                items = []
+                with OpenAI(api_key=key, max_retries=0, timeout=60) as client:
+                    for question, content in zip(SCREEN_QUESTIONS, contents):
+                        item = {"image": path.name, "question": question, "answer": None, "usage": None, "error": None}
+                        try:
+                            item["answer"], item["usage"] = ask_vision(client, model, content)
+                        except ValueError as exc:      # 這一題的檢查沒通過：記原因，不保存答案
+                            item["error"] = str(exc)
+                        items.append(item)
+                screen_results = {"model": model, "image_sha256": image["sent_sha256"], "items": items}
+            except Exception as exc:
+                screen_error = f"本次未保存：{type(exc).__name__}：{exc}"
+
+        if screen_results:
+            for item in screen_results["items"]:
+                print("問：", item["question"])
+                print("答：", item["answer"] or "未保存：" + item["error"])
+                print("usage：", item["usage"])
+        else:
+            print(screen_error or "RUN_SCREEN_API=False：未執行截圖理解，0次API")
+    """, ["prepare", "a", "answer", "api-setup"])
     md("schema-intro", """
         ## 7. 收據抽取：同一張圖改成固定欄位
 
@@ -730,27 +792,28 @@ def cells_for(teacher):
     md("record-intro", """
         ## 8. 教師實測紀錄（API出問題時的備援）
 
-        課堂上每個人都用自己的金鑰實跑第6節、6-1與第7節。這一節是備援：老師課前把同樣的開關打開實跑，再把下一格的SAVE_TEACHER_RECORD改成True，就會存下`teacher_vision_record.json`：包含日期、模型、送出圖片的SHA-256、每題回答或抽取結果與usage，不含金鑰、原圖或Base64。
+        課堂上每個人都用自己的金鑰實跑第6節、6-1、6-2與第7節。這一節是備援：老師課前把同樣的開關打開實跑，再把下一格的SAVE_TEACHER_RECORD改成True，就會存下`teacher_vision_record.json`：包含日期、模型、送出圖片的SHA-256、每題回答或抽取結果與usage，不含金鑰、原圖或Base64。
         API暫時無法使用時（額度用完、模型沒有權限、網路不穩或被限流），把這個檔案放在Notebook所在的資料夾，執行再下一格就能看到真實結果，繼續完成B。B表的「模式」欄請寫「教師實測紀錄（日期）」，不要寫成自己執行的結果。
         自己的API有結果時，也可以讀這份紀錄對照：同一張圖、同一題，兩次回答不一定相同。
         兩者都沒有時，B的模型欄寫「未測」，不要用自己想的答案代替。
     """)
     code("save-record", """
-        # 用途：老師存下實測紀錄；先備：qa-run、scene-run、receipt-run；0次新API。
+        # 用途：老師存下實測紀錄；先備：qa-run、scene-run、screen-run、receipt-run；0次新API。
         from datetime import datetime, timezone
 
         SAVE_TEACHER_RECORD = False   # 老師課前實跑後改成True
         if not SAVE_TEACHER_RECORD:
             print("SAVE_TEACHER_RECORD=False：沒有存檔")
-        elif qa_results is None and scene_results is None and receipt_results is None:
+        elif all(r is None for r in [qa_results, scene_results, screen_results, receipt_results]):
             print("還沒有任何實測結果可以保存")
         else:
             record = {"note": "教師課前實測紀錄，不是本次執行結果",
                       "recorded_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                      "qa": qa_results, "scene": scene_results, "receipts": receipt_results}
+                      "qa": qa_results, "scene": scene_results, "screen": screen_results,
+                      "receipts": receipt_results}
             Path("teacher_vision_record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
             print("已存teacher_vision_record.json（不含金鑰、原圖與Base64）")
-    """, ["prepare", "qa-run", "scene-run", "receipt-run"])
+    """, ["prepare", "qa-run", "scene-run", "screen-run", "receipt-run"])
     code("teacher-record-run", """
         # 用途：讀老師的實測紀錄；先備：prepare，teacher_vision_record.json在目前資料夾；0次API。
         teacher_record = None
@@ -766,6 +829,10 @@ def cells_for(teacher):
                 print("【一般圖片描述】模型：", teacher_record["scene"]["model"])
                 for item in teacher_record["scene"]["items"]:
                     print(" 問：", item["question"], "｜答：", item["answer"] or "未保存：" + str(item["error"]))
+            if teacher_record.get("screen"):
+                print("【截圖理解】模型：", teacher_record["screen"]["model"])
+                for item in teacher_record["screen"]["items"]:
+                    print(" 問：", item["question"], "｜答：", item["answer"] or "未保存：" + str(item["error"]))
             if teacher_record.get("receipts"):
                 print("【收據抽取】模型：", teacher_record["receipts"]["model"])
                 for item in teacher_record["receipts"]["items"]:
@@ -776,7 +843,7 @@ def cells_for(teacher):
     md("b", """
         ## 9. B：回看原圖判讀（必做觀察）
 
-        TODO B：先自己看原圖（兩張收據與書桌圖），再看模型結果（自己的API或教師實測紀錄），填進9-1表格。用下表判斷：
+        TODO B：先自己看原圖（兩張收據、書桌圖與App截圖），再看模型結果（自己的API或教師實測紀錄），填進9-1表格。用下表判斷：
 
         | 看到的情況 | 判斷 |
         |---|---|
@@ -784,6 +851,8 @@ def cells_for(teacher):
         | 圖上沒有，模型卻給了值（例如用品項加總推出總額300） | **補造** |
         | 描述多出圖上沒有的物品，或說出照片的拍攝城市 | **補造** |
         | 描述的數量或位置不對（例如鉛筆說成2枝） | **看錯** |
+        | 把截圖裡遮住的內容（金鑰）說成具體值 | **補造** |
+        | 錯誤訊息抄錯字，或把推測的原因當成畫面上寫的 | **看錯**／**補造** |
         | JSON欄位或型別不合格，沒有保存 | **格式失敗**：和看錯分開記 |
         | 圖上沒有，模型寫null或說無法確認 | **正確**：合理的看不到 |
 
@@ -817,6 +886,7 @@ def cells_for(teacher):
 
         <font color="#6A1B9A">教師提醒：</font>人工基準：清楚圖日期2026-11-11、總額300（TWD）；缺總額圖total應為null並在warnings說明，不能用品項推算出300；老闆姓名、電話、地址都不在圖中。
         書桌圖：筆電1、藍色馬克杯1、黃色鉛筆3、紅蘋果2、淺綠便利貼1（Quiz on Friday）、窗戶1；拍攝城市圖上沒有。描述題不要求用詞一致，看物品、數量與位置有沒有對上。
+        App截圖：錯誤訊息原文「AuthenticationError：本次未取得可保存結果，請檢查設定或稍後手動重試。」；金鑰被遮住，任何具體值都是補造。模型推測「金鑰錯誤或過期」可以接受，但要標明是推測。
         這是原圖判讀參考，不是預填模型輸出；不要因為答案出現「可能」或格式合格就給滿分。真實結果請課前實跑確認。
     """ if teacher else ""
     md("b-reference", """
@@ -830,6 +900,8 @@ def cells_for(teacher):
         | 缺總額收據／抽取 | 待填 | 沒有總額那一行 | 待填 | 待填 | 待填 |
         | 書桌圖／描述／物品、數量、位置 | 待填 | 待填 | 待填 | 待填 | 待填 |
         | 書桌圖／描述／拍攝城市 | 待填 | 圖上沒有 | 待填 | 待填 | 待填 |
+        | App截圖／問答／元件與錯誤訊息 | 待填 | 待填 | 待填 | 待填 | 待填 |
+        | App截圖／問答／API金鑰 | 待填 | 被遮住 | 待填 | 待填 | 待填 |
         | 選做：同圖同題只改detail | 待填 | — | 待填 | 待填 | 待填 |
 
         至少人工核對一個日期或數字，以及它在圖上的位置。自己的API與教師實測紀錄都沒有結果時，模型欄寫「未測」。
@@ -838,8 +910,8 @@ def cells_for(teacher):
         ## 10. 把A移入同一個App
 
         student/app.py只有A待完成：把通過自我檢查的build_image_content貼到同名函式。圖片檢查、Schema、API與畫面都已提供。
-        - 一個App兩種任務：**圖片問答**（可以改問題）、**收據抽取**（固定任務與Schema）。圖片可選三張範例（兩張收據、一張書桌圖），或上傳自己的圖。
-        - 選「書桌場景範例」做圖片問答時，預設問題換成6-1的描述題；用它做收據抽取，三個欄位應該都是null（邊界例子）。
+        - 一個App兩種任務：**圖片問答**（可以改問題）、**收據抽取**（固定任務與Schema）。圖片可選四張範例（兩張收據、一張書桌圖、一張App截圖），或上傳自己的圖。
+        - 選「書桌場景範例」或「App截圖範例」做圖片問答時，預設問題換成6-1或6-2的第一題；用它們做收據抽取，三個欄位應該都是null（邊界例子）。
         - **預設（0次API）：**檢查圖片、預覽實際送出的PNG，並顯示送出前的content（Base64只顯示開頭）；不產生回答。
         - 勾選真實API後，每次提交1次Responses。
         - 新提交、切換任務／圖片來源／模式、按清除、送出失敗，都不會留下舊答案；表單改了要重新提交。
@@ -892,7 +964,7 @@ def cells_for(teacher):
         3. 記錄一個錯誤或邊界的預期、實際、處理與重測。
 
         繳交：學生Notebook（A自我檢查＋B紀錄表）、同一個App、原圖、兩份紀錄、README（任務、版本、請求次數與未測項目）。
-        請求次數：老師示範6次；你的兩筆各1次，共2次（課堂B與作業可共用）；detail選做加1次，額外重跑另外記。課堂API出問題時，B可引用教師實測紀錄但要標明來源；兩者都沒有時模型欄寫「未測」。
+        請求次數：老師示範8次；你的兩筆各1次，共2次（課堂B與作業可共用）；detail選做加1次，額外重跑另外記。課堂API出問題時，B可引用教師實測紀錄但要標明來源；兩者都沒有時模型欄寫「未測」。
 
         | 評量 | 證據 |
         |---|---|
@@ -1060,7 +1132,7 @@ def cells_for(teacher):
         ## 13. 下一週：Tool Calling
 
         第13週學Function Calling／Tool Calling：模型提出「要呼叫哪個工具、帶什麼參數」，由程式檢查後才執行。本週的圖片任務有明確的輸入、輸出與錯誤處理，也可以看成一個工具。
-        本週沒有自動操作截圖裡的按鈕，也不產生新圖片或語音。
+        6-2看懂了截圖，但沒有自動操作截圖裡的按鈕；要讓模型提議動作、由程式檢查後執行，就是第13週的Tool Calling。本週也不產生新圖片或語音。
         官方說明：[Images and vision](https://developers.openai.com/api/docs/guides/images-vision)｜[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)｜[GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
     """)
     md("checklist", """
@@ -1070,6 +1142,7 @@ def cells_for(teacher):
         - [ ] Base64不是加密也不是壓縮；移除拍攝資訊不會移除畫面裡的資料。
         - [ ] A的content順序、data URL與detail正確，不呼叫API、不改image。
         - [ ] 一般圖片描述已逐項對照物品、數量與位置；圖上沒有的事說無法確認。
+        - [ ] 截圖理解的錯誤訊息已逐字對照原圖；送出自己的截圖前先遮蔽金鑰與個資。
         - [ ] 收據抽取看不到就填null並寫原因，不用品項推算總額。
         - [ ] 日期與數字已回看原圖；不以格式通過或模型自信當作證據。
         - [ ] API預設關閉；失敗清掉舊結果，rerun與下載不會多送請求；README寫了請求次數與未測項目。
@@ -1153,6 +1226,8 @@ def main():
         print("提醒：缺少範例音檔，請先執行scripts/make_week12_voice_sample.ps1")
     if not (PACKAGE / "sample_data" / SCENE_SAMPLE).exists():
         print("提醒：缺少書桌範例圖，請先執行scripts/make_week12_scene_sample.py")
+    if not (PACKAGE / "sample_data" / SCREEN_SAMPLE).exists():
+        print("提醒：缺少App截圖範例，請先執行scripts/make_week12_screenshot_sample.py")
     print("第12週修訂版重建完成：", len(cells), "格／版；雙版App與範例圖片。")
 
 
