@@ -9,6 +9,7 @@
 App不改。範例音檔由scripts/make_week12_voice_sample.ps1產生一次，build不覆蓋。
 2026-12-06：第6節後加「6-1 一般圖片：描述、數量與位置」（書桌插畫desk_scene.png問2題），App圖片來源加「書桌場景範例」；
 範例圖由scripts/make_week12_scene_sample.py產生一次，build不覆蓋。
+同日：學生都有API金鑰，第8節教師實測紀錄改定位為「API出問題時的備援」（只改文字，格數與格號不變）。
 """
 from notebook_cell_notes import annotate_dependencies
 import json
@@ -474,6 +475,7 @@ def cells_for(teacher):
         ```
 
         圖片是bytes，要先變成文字才能放進JSON。Base64把bytes轉成只含英數字與少數符號的字串：它**不是加密**（任何人都能還原），也**不是壓縮**（大約變大1/3）。前面加上`data:圖片格式;base64,`，就成了data URL。
+        這只是運送方式：伺服器收到後會還原成圖片，模型看的是像素，不是這串Base64文字；所以沒有字的圖片（例如6-1的書桌圖）也能描述。
 
         | 項目 | 說明 |
         |---|---|
@@ -571,7 +573,7 @@ def cells_for(teacher):
 
         RUN_VISION_API預設False（0次）；改成True後2次Responses。某一題的檢查沒通過只記那一題；API本身失敗（金鑰、網路、額度）則整批不保存。
         detail預設auto。low不一定比較省，high也不一定比較準；要比較時固定同一張圖、同一題，只改detail，並看回應的usage。
-        沒有API的同學看第8節的教師實測紀錄。
+        API暫時無法使用時（額度、權限、網路或限流），改看第8節的教師實測紀錄。
     """)
     code("qa-run", """
         # 用途：圖片問答2題；先備：prepare、A、answer、api-setup
@@ -726,11 +728,12 @@ def cells_for(teacher):
             print(receipt_error or "RUN_RECEIPT_API=False：未執行收據抽取，0次API")
     """, ["prepare", "a", "answer", "api-setup", "schema"])
     md("record-intro", """
-        ## 8. 教師實測紀錄（給沒有API的同學）
+        ## 8. 教師實測紀錄（API出問題時的備援）
 
-        老師課前把第6節、6-1與第7節的開關打開實跑，再把下一格的SAVE_TEACHER_RECORD改成True，就會存下`teacher_vision_record.json`：包含日期、模型、送出圖片的SHA-256、每題回答或抽取結果與usage，不含金鑰、原圖或Base64。
-        同學把這個檔案放在Notebook所在的資料夾，執行再下一格就能看到真實結果。B表的「模式」欄請寫「教師實測紀錄（日期）」，不要寫成自己執行的結果。
-        沒有這個檔案時，B的模型欄寫「未測」，不要用自己想的答案代替。
+        課堂上每個人都用自己的金鑰實跑第6節、6-1與第7節。這一節是備援：老師課前把同樣的開關打開實跑，再把下一格的SAVE_TEACHER_RECORD改成True，就會存下`teacher_vision_record.json`：包含日期、模型、送出圖片的SHA-256、每題回答或抽取結果與usage，不含金鑰、原圖或Base64。
+        API暫時無法使用時（額度用完、模型沒有權限、網路不穩或被限流），把這個檔案放在Notebook所在的資料夾，執行再下一格就能看到真實結果，繼續完成B。B表的「模式」欄請寫「教師實測紀錄（日期）」，不要寫成自己執行的結果。
+        自己的API有結果時，也可以讀這份紀錄對照：同一張圖、同一題，兩次回答不一定相同。
+        兩者都沒有時，B的模型欄寫「未測」，不要用自己想的答案代替。
     """)
     code("save-record", """
         # 用途：老師存下實測紀錄；先備：qa-run、scene-run、receipt-run；0次新API。
@@ -768,7 +771,7 @@ def cells_for(teacher):
                 for item in teacher_record["receipts"]["items"]:
                     print(" ", item["image"], "｜", item["result"] or "未保存：" + str(item["error"]))
         else:
-            print("沒有教師實測紀錄：B的模型欄寫「未測」")
+            print("沒有教師實測紀錄：用自己的API結果；兩者都沒有時，B的模型欄寫「未測」")
     """, ["prepare"])
     md("b", """
         ## 9. B：回看原圖判讀（必做觀察）
@@ -829,7 +832,7 @@ def cells_for(teacher):
         | 書桌圖／描述／拍攝城市 | 待填 | 圖上沒有 | 待填 | 待填 | 待填 |
         | 選做：同圖同題只改detail | 待填 | — | 待填 | 待填 | 待填 |
 
-        至少人工核對一個日期或數字，以及它在圖上的位置。沒有API時，模型欄寫「未測」。
+        至少人工核對一個日期或數字，以及它在圖上的位置。自己的API與教師實測紀錄都沒有結果時，模型欄寫「未測」。
     """ + teacher_note)
     md("app", """
         ## 10. 把A移入同一個App
@@ -889,7 +892,7 @@ def cells_for(teacher):
         3. 記錄一個錯誤或邊界的預期、實際、處理與重測。
 
         繳交：學生Notebook（A自我檢查＋B紀錄表）、同一個App、原圖、兩份紀錄、README（任務、版本、請求次數與未測項目）。
-        請求次數：老師示範6次；你的兩筆各1次，共2次（課堂B與作業可共用）；detail選做加1次，額外重跑另外記。沒有API時，模型欄寫「未測」，可引用教師實測紀錄但要標明來源。
+        請求次數：老師示範6次；你的兩筆各1次，共2次（課堂B與作業可共用）；detail選做加1次，額外重跑另外記。課堂API出問題時，B可引用教師實測紀錄但要標明來源；兩者都沒有時模型欄寫「未測」。
 
         | 評量 | 證據 |
         |---|---|
