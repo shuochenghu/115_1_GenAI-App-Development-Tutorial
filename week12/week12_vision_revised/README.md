@@ -12,13 +12,14 @@
 
 ## 範例圖片與音檔
 
-`sample_data/`有兩張虛構英文收據與人工基準（和原簡化版逐位元相同），以及12-1選讀用的範例音檔：
+`sample_data/`有兩張虛構英文收據與人工基準（和原簡化版逐位元相同）、6-1用的書桌插畫，以及12-1選讀用的範例音檔：
 
 | 檔案 | 內容 | 人工基準 |
 |---|---|---|
 | `receipt_clear.png` | DEMO CAFE、Date: 2026-11-11、三個品項、TOTAL TWD 300 | total = 300 |
 | `receipt_missing_total.png` | 同上，但沒有總額那一行 | total = null（不可用品項加總推算） |
 | `fixture_manifest.json` | 上面兩張圖的人工基準；老闆姓名、電話、地址都不在圖上 | — |
+| `desk_scene.png` | 虛構書桌插畫：筆電、藍色馬克杯、黃色鉛筆、紅蘋果、淺綠便利貼（Quiz on Friday）、窗戶 | 筆電1、馬克杯1、鉛筆3、蘋果2、便利貼1、窗戶1；拍攝城市圖上沒有。用來抽取收據時三欄都應為null |
 | `question_total.wav` | 約4秒的電腦合成語音（Windows內建中文語音）：「這張收據的日期和總額是多少？」 | 只給Notebook 12-1使用，App不讀 |
 
 Notebook從`week12`資料夾開啟時會自動找到這些檔案；Colab請把它們上傳到目前資料夾。繁中、手寫與複雜版面都需要另外用合法圖片實測。
@@ -72,7 +73,7 @@ OPENAI_MODEL = "gpt-5.4-mini"
 
 | 任務 | 輸入 | 輸出與檢查 |
 |---|---|---|
-| 圖片問答 | 自己寫問題（1～300字元） | 文字回答；拒答、未完成、空白都不保存。內容要人回看原圖核對 |
+| 圖片問答 | 自己寫問題（1～300字元）；選「書桌場景範例」時預設問題換成描述題（物品、數量、位置） | 文字回答；拒答、未完成、空白都不保存。內容要人回看原圖核對 |
 | 收據抽取 | 固定任務（畫面不顯示問題欄） | strict JSON Schema五欄：merchant、date、total、visible_text、warnings。看不到填null並寫原因；total不由品項推算 |
 
 - 每次有效提交最多1次Responses；只有勾選真實API才傳送圖片。沒有Files API或Vector Store操作。
@@ -96,6 +97,7 @@ App沒有錄音功能，語音的部分只在Notebook做：範例音檔 → `gpt
 | App本機檢查與送出前預覽 | 0次 |
 | App真實模式，每次提交 | 1次Responses |
 | Notebook第6節圖片問答（老師示範2題） | 2次 |
+| Notebook 6-1一般圖片描述（老師示範2題） | 2次 |
 | Notebook第7節收據抽取（老師示範2張圖） | 2次 |
 | Notebook 12-1選讀（語音轉文字＋圖片問答） | 預設0次；兩個開關都打開時共2次 |
 
@@ -103,7 +105,7 @@ App沒有錄音功能，語音的部分只在Notebook做：範例音檔 → `gpt
 
 ## 教師實測紀錄（給沒有API的同學）
 
-老師課前在Notebook第6、7節開啟`RUN_VISION_API`與`RUN_RECEIPT_API`實跑，再開啟第8節的`SAVE_TEACHER_RECORD`，就會在Notebook資料夾存下`teacher_vision_record.json`（日期、模型、送出圖片的SHA-256、回答或抽取結果與usage，不含金鑰、原圖或Base64）。
+老師課前在Notebook第6節、6-1與第7節開啟`RUN_VISION_API`、`RUN_SCENE_API`與`RUN_RECEIPT_API`實跑（共6次），再開啟第8節的`SAVE_TEACHER_RECORD`，就會在Notebook資料夾存下`teacher_vision_record.json`（日期、模型、送出圖片的SHA-256、回答或抽取結果與usage，不含金鑰、原圖或Base64）。
 把這個檔案發給學生，放在Notebook所在資料夾即可讀取；第9節的逐欄對照也能用它。學生在B表要標明「教師實測紀錄」。本資料夾不附這個檔案，因為它必須是真實執行的結果。
 
 ## 練習與作業
@@ -121,6 +123,6 @@ python -X utf8 scripts/build_week12_revised.py
 python -X utf8 scripts/verify_week12_revised.py
 ```
 
-重建會產生雙版Notebook／Markdown、雙版App、設定範本，並從`week12_vision_simple/sample_data`逐位元複製範例圖；不覆蓋本README與教師導讀，也不呼叫API。範例音檔由`scripts/make_week12_voice_sample.ps1`另外產生一次，build不會覆蓋。已測與未測範圍見[教師導讀](../第12週_課堂簡化版修訂版_教師導讀與修訂紀錄.md)；其他送圖方式的詳細比較見原版[方法比較](../week12_vision_simple/實作方法比較與建議.md)。
+重建會產生雙版Notebook／Markdown、雙版App、設定範本，並從`week12_vision_simple/sample_data`逐位元複製範例圖；不覆蓋本README與教師導讀，也不呼叫API。書桌圖由`scripts/make_week12_scene_sample.py`、範例音檔由`scripts/make_week12_voice_sample.ps1`各另外產生一次，build不會覆蓋。已測與未測範圍見[教師導讀](../第12週_課堂簡化版修訂版_教師導讀與修訂紀錄.md)；其他送圖方式的詳細比較見原版[方法比較](../week12_vision_simple/實作方法比較與建議.md)。
 
 官方說明：[Images and vision](https://developers.openai.com/api/docs/guides/images-vision)、[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)、[GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini)。

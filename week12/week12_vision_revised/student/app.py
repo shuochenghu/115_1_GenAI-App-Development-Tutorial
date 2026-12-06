@@ -185,8 +185,10 @@ def read_receipt(answer):
 # ---------- 2. 任務、圖片來源與模式：切換時清除舊結果 ----------
 st.title("圖片理解工具")
 st.caption("先預覽實際送出的圖片，再看答案、回原圖核對。請只用自己製作或有授權、沒有個資的圖片。")
+SAMPLE_FILES = {"清楚收據範例": "receipt_clear.png", "缺少總額範例": "receipt_missing_total.png",
+                "書桌場景範例": "desk_scene.png"}   # 書桌圖練習一般圖片描述（物品、數量、位置）
 task = st.selectbox("任務", ["圖片問答", "收據抽取"])
-source = st.selectbox("圖片來源", ["清楚收據範例", "缺少總額範例", "上傳自己的圖片"])
+source = st.selectbox("圖片來源", [*SAMPLE_FILES, "上傳自己的圖片"])
 use_api = st.checkbox("啟用真實API（圖片會傳送到OpenAI，可能產生費用）", value=False)
 st.caption("預設只在本機檢查圖片並顯示送出前預覽，0次API；勾選後每次提交1次Responses。")
 for name in ["preview", "result", "error"]:
@@ -201,7 +203,12 @@ with st.form("vision_form"):
     uploaded = st.file_uploader("圖片檔案（選「上傳自己的圖片」時使用）",
                                 type=["png", "jpg", "jpeg", "webp", "gif"], max_upload_size=2)
     if task == "圖片問答":
-        question = st.text_area("問題", "圖片中的日期與總額為何？請附可見原文及不確定處。")
+        # 預設問題跟著圖片來源換：書桌圖問描述，其他問收據的日期與總額
+        if source == "書桌場景範例":
+            default_question = "描述圖中有哪些物品、各有幾個、在畫面哪裡；分開寫看得到的與不確定的。"
+        else:
+            default_question = "圖片中的日期與總額為何？請附可見原文及不確定處。"
+        question = st.text_area("問題", default_question)
     else:
         question = RECEIPT_PROMPT
         st.caption("收據抽取使用固定任務：" + RECEIPT_PROMPT)
@@ -217,7 +224,7 @@ if submitted:
                 raise ValueError("請先選擇圖片")
             raw, filename = uploaded.getvalue(), uploaded.name
         else:
-            filename = "receipt_clear.png" if source == "清楚收據範例" else "receipt_missing_total.png"
+            filename = SAMPLE_FILES[source]
             raw = (PACKAGE / "sample_data" / filename).read_bytes()
         image = prepare_image(raw)
         content = build_image_content(image, question, detail)   # A未完成會在這裡停，0次API

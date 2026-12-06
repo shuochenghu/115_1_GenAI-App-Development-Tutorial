@@ -2,6 +2,18 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第12週修訂版：6-1一般圖片描述（2026-12-06，Claude Code依使用者要求）
+
+- 起因：使用者問第12週是否只處理圖片中的文字。檢查後確認修訂版的範例、示範題、App範例與B表全是收據，課綱第12週列的「圖片描述、截圖理解」沒有示範；使用者同意依建議補「一般圖片描述」，並要求讓Codex知道這次修改。原課堂簡化版與`week12_vision_simple/`未改。
+- 新增範例圖：`scripts/make_week12_scene_sample.py`用Pillow畫一次`week12/week12_vision_revised/sample_data/desk_scene.png`（1000×700虛構書桌插畫：筆電1中間、藍色馬克杯1右邊、黃色鉛筆3左下、紅蘋果2右下、淺綠便利貼1寫Quiz on Friday在筆電左邊、窗戶1左上，窗外只有天空和雲）。比照12-1範例音檔：build不覆蓋（Pillow版本會影響渲染）；`fixture_manifest.json`不改（須和簡化版逐位元相同），書桌圖人工基準寫在6-1表格與教師提醒。
+- Notebook（改`scripts/build_week12_revised.py`後重建）：第6節後新增「### 6-1 一般圖片：描述、數量與位置」，ID `w12r-scene-intro`（第19格）、`w12r-scene-run`（第20格，CELL_NOUNS「一般圖片描述格」）；雙版41→43格（23文字、20程式），第19格之後格號全部+2。scene-run寫法同qa-run：`SCENE_QUESTIONS`兩題（描述物品／數量／位置；拍攝城市＝圖上沒有），`RUN_SCENE_API=False`，開啟後2次Responses，結果`scene_results`格式同`qa_results`。`INSTRUCTIONS`、A、評量未改。
+- 連動：學習目標加一條；第1節範例與請求次數（老師示範4→6次）；第2節流程表；preview格多讀書桌圖（`sample_image`仍是清楚收據）；第8節教師紀錄多`scene`欄並印出；第9節判斷表加「多出圖上沒有的物品或說出拍攝城市→補造」「數量／位置不對→看錯」；9-1加書桌圖兩列與教師提醒基準；第10節App說明；作業請求次數；完成檢核加一項。時間表「規則與問答」20→25、「作業說明與選讀」20→15，合計仍150分鐘。
+- App（build產生）：`SAMPLE_FILES`三張範例，圖片來源加「書桌場景範例」；圖片問答選書桌圖時預設問題換成描述題；用書桌圖做收據抽取可當三欄應為null的邊界例子。10-1讀回格未改。
+- verify_week12_revised.py：格數43；書桌圖為1000×700 PNG、可通過prepare_image、不同於收據範例；6-1預設0次、學生A未完成／缺金鑰／找不到圖0次、開啟2次且送出書桌圖與題目一致、拒答／未完成／空白只記該題、429／逾時整批不存；教師紀錄含scene；AppTest書桌場景範例的預設問題、送出圖、收據抽取1次、換回收據範例預設問題還原、下載紀錄經10-1讀回（換圖被擋）。
+- 手寫同步：`week12/第12週_課堂簡化版修訂版_教師導讀與修訂紀錄.md`（開頭一句、格數與格號表、課前準備第18／20／23／25／28格共6次、12-1格號36～41、10-1格號31～32、時間表、驗證、未測，新增第10節）、`week12/week12_vision_revised/README.md`（範例表、任務表、請求次數、教師紀錄、重建說明）。
+- 驗證：清空OPENAI_*後build與`verify_week12_revised.py`全數通過（.venv CPython3.14.0／Streamlit1.60.0／OpenAI2.49.0／python-dotenv1.2.2／httpx0.28.1／Pillow12.3.0），git diff --check通過，原第12週檔案無修改。
+- 真實付費API 0次。未測：模型對插畫的實際描述與數量、拍攝城市題是否承認無法確認、書桌圖收據抽取是否三欄null、Colab上傳三張圖、真人瀏覽器、Cloud、試教。「截圖理解」仍未示範（之後可比照6-1換虛構App截圖）。未commit／push。
+
 ## 第14週修訂版：A改為擋下閘門、說明文字改寫（2026-11-27，Claude Code依使用者要求）
 
 - 使用者先請Claude檢視Codex第14週首版（考量前幾週連貫性與說明文字是否順暢），再要求「做修訂版」。原版Notebook、`week14/week14_agent/`、`build_week14.py`、`verify_week14.py`與Codex教師導讀均未改。

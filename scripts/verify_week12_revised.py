@@ -78,7 +78,7 @@ def sample_folder(folder):
     """Notebook從week12開啟時的樣子：範例在week12_vision_revised/sample_data。"""
     target = Path(folder) / "week12_vision_revised/sample_data"
     target.mkdir(parents=True, exist_ok=True)
-    for name in BUILD["SAMPLES"] + [BUILD["VOICE_SAMPLE"]]:
+    for name in BUILD["SAMPLES"] + [BUILD["VOICE_SAMPLE"], BUILD["SCENE_SAMPLE"]]:
         shutil.copyfile(PACKAGE / "sample_data" / name, target / name)
 
 
@@ -93,7 +93,14 @@ def check_samples():
         seconds = audio.getnframes() / audio.getframerate()
         assert (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) == (16000, 1, 2)
     assert 1 < seconds < 30 and voice.stat().st_size < 25 * 1024 * 1024
-    print(f"範例：兩張圖與人工基準和原簡化版逐位元相同；12-1音檔16 kHz單聲道、{seconds:.1f}秒、低於25 MB通過")
+    # 6-1書桌圖：真的是PNG、通過prepare_image，且不和收據範例重複
+    scene = (PACKAGE / "sample_data" / BUILD["SCENE_SAMPLE"]).read_bytes()
+    with Image.open(BytesIO(scene)) as decoded:
+        assert decoded.format == "PNG" and decoded.size == (1000, 700)
+    assert functions()["prepare_image"](scene)["width"] == 1000
+    assert scene not in [(PACKAGE / "sample_data" / n).read_bytes() for n in BUILD["SAMPLES"]]
+    print(f"範例：兩張收據與人工基準和原簡化版逐位元相同；6-1書桌圖1000×700 PNG可通過prepare_image；"
+          f"12-1音檔16 kHz單聲道、{seconds:.1f}秒、低於25 MB通過")
 
 
 SHARED = {
@@ -110,7 +117,7 @@ def check_notebooks():
             assert s == t, s["id"]
     for teacher, book in zip([False, True], books):
         cells = book["cells"]
-        assert len(cells) == 41 and len(cells) == len({c["id"] for c in cells})
+        assert len(cells) == 43 and len(cells) == len({c["id"] for c in cells})
         by_id = {c["id"].removeprefix(PREFIX): c for c in cells}
         namespace = {}
         with tempfile.TemporaryDirectory(dir=TEMP) as folder:
@@ -139,7 +146,8 @@ def check_notebooks():
                             exec("".join(by_id[dependency]["source"]), fresh)
                     with redirect_stdout(StringIO()):
                         exec(text, fresh)
-        for name in ["qa_results", "qa_error", "receipt_results", "receipt_error", "teacher_record", "compare_rows",
+        for name in ["qa_results", "qa_error", "scene_results", "scene_error", "receipt_results", "receipt_error",
+                     "teacher_record", "compare_rows",
                      "vision_record", "voice_result", "voice_error", "transcribe_error"]:
             assert namespace[name] is None, name
         # 12-1預設：離線示意文字（含同音錯字）→ 修正表改好 → 不送出
@@ -303,7 +311,7 @@ def check_notebook_api():
     def run(tag, mode="good", paid=True, key="offline-test-placeholder", student=False, deps_replace=("", "")):
         backend.mode = mode
         backend.calls.clear()
-        flag = {"qa-run": "RUN_VISION_API", "receipt-run": "RUN_RECEIPT_API",
+        flag = {"qa-run": "RUN_VISION_API", "scene-run": "RUN_SCENE_API", "receipt-run": "RUN_RECEIPT_API",
                 "voice-transcribe": "RUN_TRANSCRIBE", "voice-ask": "RUN_VOICE_QA"}[tag]
         ns = {}
         with patch.object(openai, "OpenAI", backend.client), patch("dotenv.load_dotenv"), \
@@ -334,6 +342,27 @@ def check_notebook_api():
             for mode in ["429", "timeout"]:
                 ns = run("qa-run", mode)
                 assert ns["qa_results"] is None and ns["qa_error"] and len(backend.calls) == 1, mode
+            # 6-1一般圖片描述：書桌圖2題各1次，送出的是書桌圖不是收據
+            assert run("scene-run", paid=False)["scene_results"] is None and not backend.calls
+            assert run("scene-run", student=True)["scene_error"] and not backend.calls
+            assert "OPENAI_API_KEY" in run("scene-run", key="")["scene_error"] and not backend.calls
+            ns = run("scene-run")
+            items = ns["scene_results"]["items"]
+            assert len(backend.calls) == 2 and all(i["answer"] and i["usage"] and i["image"] == "desk_scene.png" for i in items)
+            assert [c["input"][0]["content"][0]["text"] for c in backend.calls] == ns["SCENE_QUESTIONS"]
+            sent = base64.b64decode(backend.calls[0]["input"][0]["content"][1]["image_url"].split(",")[1])
+            assert hashlib.sha256(sent).hexdigest() == ns["scene_results"]["image_sha256"]
+            assert sent == ns["prepare_image"]((PACKAGE / "sample_data" / BUILD["SCENE_SAMPLE"]).read_bytes())["bytes"]
+            assert "text" not in backend.calls[0] and backend.calls[0]["store"] is False
+            for mode in ["refusal", "incomplete", "empty"]:
+                items = run("scene-run", mode)["scene_results"]["items"]
+                assert len(backend.calls) == 2 and all(i["answer"] is None and i["error"] for i in items), mode
+            for mode in ["429", "timeout"]:
+                ns = run("scene-run", mode)
+                assert ns["scene_results"] is None and ns["scene_error"] and len(backend.calls) == 1, mode
+            ns = run("scene-run", deps_replace=('SAMPLE_FOLDER = Path("week12_vision_revised/sample_data")',
+                                                'SAMPLE_FOLDER = Path("missing")'))
+            assert "desk_scene.png" in ns["scene_error"] and not backend.calls
             # 收據抽取：2張圖各1次
             ns = run("receipt-run")
             items = ns["receipt_results"]["items"]
@@ -349,11 +378,12 @@ def check_notebook_api():
                 assert ns["receipt_results"] is None and ns["receipt_error"] and len(backend.calls) == 1, mode
             assert run("receipt-run", student=True)["receipt_error"] and not backend.calls
             # 教師紀錄→讀回→逐欄對照
-            qa_ns, receipt_ns = run("qa-run"), run("receipt-run")
+            qa_ns, scene_ns, receipt_ns = run("qa-run"), run("scene-run"), run("receipt-run")
             ns = {}
             with redirect_stdout(StringIO()):
                 exec(teacher["prepare"], ns)
-                ns.update(qa_results=qa_ns["qa_results"], receipt_results=receipt_ns["receipt_results"])
+                ns.update(qa_results=qa_ns["qa_results"], scene_results=scene_ns["scene_results"],
+                          receipt_results=receipt_ns["receipt_results"])
                 exec(teacher["save-record"].replace("SAVE_TEACHER_RECORD = False", "SAVE_TEACHER_RECORD = True"), ns)
                 saved = Path("teacher_vision_record.json").read_text(encoding="utf-8")
                 assert "offline-test-placeholder" not in saved and "base64" not in saved
@@ -361,6 +391,7 @@ def check_notebook_api():
                 exec(teacher["prepare"], fresh)
                 exec(teacher["teacher-record-run"], fresh)
                 assert fresh["teacher_record"]["receipts"] == json.loads(json.dumps(receipt_ns["receipt_results"]))
+                assert fresh["teacher_record"]["scene"] == json.loads(json.dumps(scene_ns["scene_results"]))
                 fresh["receipt_results"] = None
                 exec(teacher["b-compare"], fresh)
             rows = {(r["image"], r["field"]): r["same"] for r in fresh["compare_rows"]}
@@ -403,7 +434,7 @@ def check_notebook_api():
         for sample in [ns["url_content"], ns["file_content"]]:
             client.responses.create(model="gpt-5.4-mini", input=[{"role": "user", "content": sample}], store=False)
             assert backend.calls[-1]["input"][0]["content"] == sample
-    print("Notebook API：真實SDK＋MockTransport驗證問答2題／抽取2張各1次、送出圖與SHA一致、A與缺key付費前阻擋、"
+    print("Notebook API：真實SDK＋MockTransport驗證問答2題／6-1書桌圖描述2題／抽取2張各1次、送出圖與SHA一致、A與缺key付費前阻擋、"
           "單題檢查失敗只記該題、429／逾時整批不存且不重試、教師紀錄存讀、逐欄對照標出補造、兩種傳輸形狀、"
           "12-1語音轉文字預設離線0次／開啟1次multipart（音檔、模型、prompt，不送language）／空白與429／逾時不保存、"
           "語音提問送出確認後的問題且缺辨識文字時不送出通過")
@@ -412,7 +443,8 @@ def check_notebook_api():
 def check_download_cell(record, samples):
     """App實際下載的紀錄＋原圖放進暫存資料夾，執行10-1讀回格；沒有原圖只讀紀錄，換成別張圖必須被擋下。"""
     code = next("".join(c["source"]) for c in read_book(False)["cells"] if c["id"] == PREFIX + "download-run")
-    other = {"receipt_clear.png": "receipt_missing_total.png", "receipt_missing_total.png": "receipt_clear.png"}
+    other = {"receipt_clear.png": "receipt_missing_total.png", "receipt_missing_total.png": "receipt_clear.png",
+             "desk_scene.png": "receipt_clear.png"}
     with tempfile.TemporaryDirectory(dir=TEMP) as folder, in_directory(folder):
         Path("vision_record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
         for image, expected in [(None, "找不到原圖"), (record["filename"], "SHA-256相同")]:
@@ -497,8 +529,25 @@ def check_apps():
             assert downloads[-1]["result"]["total"] is None and downloads[-1]["result"]["warnings"]
             check_download_cell(downloads[-1], target / "sample_data")
             assert backend.calls[-1]["text"]["format"]["strict"] is True
+            # 書桌場景範例：收據抽取仍是1次，送出的是書桌圖
+            at.selectbox[1].select("書桌場景範例").run()
+            backend.mode = "good"
+            submit(at)
+            assert downloads[-1]["filename"] == "desk_scene.png" and downloads[-1]["task"] == "收據抽取"
             at.selectbox[0].select("圖片問答").run()
             assert at.session_state["result"] is None
+            # 圖片問答：預設問題換成描述題，送出的就是這題與書桌圖
+            scene_question = "描述圖中有哪些物品、各有幾個、在畫面哪裡；分開寫看得到的與不確定的。"
+            assert at.text_area[0].value == scene_question
+            before = len(backend.calls)
+            submit(at)
+            assert len(backend.calls) == before + 1 and backend.calls[-1]["input"][0]["content"][0]["text"] == scene_question
+            assert downloads[-1]["filename"] == "desk_scene.png" and "text" not in backend.calls[-1]
+            scene_png = at.session_state["preview"]["bytes"]
+            assert base64.b64decode(backend.calls[-1]["input"][0]["content"][1]["image_url"].split(",")[1]) == scene_png
+            check_download_cell(downloads[-1], target / "sample_data")
+            at.selectbox[1].select("清楚收據範例").run()
+            assert at.text_area[0].value == "圖片中的日期與總額為何？請附可見原文及不確定處。"
             for question in ["", "q" * 301]:
                 at.text_area[0].set_value(question)
                 before = len(backend.calls)
@@ -545,7 +594,7 @@ def check_apps():
             done.checkbox[0].check().run()
             submit(done)
             assert done.session_state["result"] and len(backend.calls) == before + 1
-    print("AppTest：雙版預設0次並顯示送出前預覽、收據抽取不顯示問題欄、只移入A即可、兩任務每次1請求、rerun 0次、未知值、"
+    print("AppTest：雙版預設0次並顯示送出前預覽、收據抽取不顯示問題欄、書桌場景範例預設描述題且送出書桌圖、只移入A即可、兩任務每次1請求、rerun 0次、未知值、"
           "送出圖與SHA一致、替代上傳、各種失敗／模式／清除移除舊結果與下載、下載紀錄經10-1對回原圖與換圖被擋通過")
 
 

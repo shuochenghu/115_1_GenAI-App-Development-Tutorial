@@ -16,6 +16,7 @@
 完成本週後，你能夠：
 - 說明圖片怎麼送給模型，以及Base64為什麼不是加密、也不是壓縮。
 - 完成A：把問題和圖片組成同一則訊息的content。
+- 用同一個A做兩種圖片理解：讀收據上的字，以及描述一般圖片的物品、數量與位置。
 - 讀懂收據抽取的固定欄位：看不到的值保留null，並寫出原因。
 - 完成B：回看原圖，分辨「看錯」「補造」「格式失敗」與「合理的看不到」。
 
@@ -24,10 +25,10 @@
 | 15分鐘 | 從文字到圖片：本週流程 |
 | 20分鐘 | 準備圖片：格式、大小、轉正與預覽 |
 | 25分鐘 | A：組content，自我檢查與送出前預覽 |
-| 20分鐘 | 規則、回應檢查與圖片問答 |
+| 25分鐘 | 規則、回應檢查、圖片問答與一般圖片描述 |
 | 25分鐘 | 收據抽取與null |
 | 25分鐘 | B回看原圖、把A移入App |
-| 20分鐘 | 作業說明、選讀其他做法 |
+| 15分鐘 | 作業說明、選讀其他做法 |
 
 合計150分鐘，另留休息10分鐘與排障20分鐘。必做A與B；只做一個App。
 第12節之後的12-1「用說的問收據」是選讀：老師在排障時段示範約10分鐘，同學課後選做，不列入必交。
@@ -38,7 +39,7 @@
 
 - **在哪裡執行：**Notebook看概念與短例子；App在本機VS Code終端機啟動。本機沿用Python 3.14。
 - **需要哪些套件：**openai、python-dotenv、pillow；App另需streamlit。不需要OCR。
-- **範例圖片：**`week12_vision_revised/sample_data/`裡的兩張虛構英文收據。從`week12`資料夾開Notebook會自動找到；Colab請把兩張圖與`fixture_manifest.json`上傳到目前資料夾。
+- **範例圖片：**`week12_vision_revised/sample_data/`裡的兩張虛構英文收據，以及6-1用的書桌插畫`desk_scene.png`。從`week12`資料夾開Notebook會自動找到；Colab請把三張圖與`fixture_manifest.json`上傳到目前資料夾。
 - **範例音檔（12-1選讀）：**`sample_data/question_total.wav`，約4秒的電腦合成語音（Windows內建中文語音），內容是「這張收據的日期和總額是多少？」。Colab請一起上傳。
 - **金鑰放哪裡：**本機放環境變數或`week12_vision_revised/.env`（Notebook與App共用）；Colab在Secrets設定OPENAI_API_KEY並授權Notebook；App部署到Streamlit Cloud時在平台的Secrets設定。金鑰不要寫進Notebook或程式。
 - **圖片隱私：**真實模式會把圖片傳到OpenAI。只用自己製作或有授權、沒有個資的圖片；移除拍攝資訊不會移除畫面裡的資料。
@@ -49,6 +50,7 @@
 |---|---|
 | 整本Notebook直接執行 | 0次 |
 | 第6節圖片問答（老師示範2題） | 2次Responses |
+| 6-1一般圖片描述（老師示範2題） | 2次Responses |
 | 第7節收據抽取（老師示範2張圖） | 2次Responses |
 | App本機檢查與送出前預覽 | 0次 |
 | App真實模式，每次提交 | 1次Responses |
@@ -77,10 +79,11 @@ print("Python：", sys.version)
 |---|---|---|
 | 1. 準備圖片 | 確認真的是圖片、大小合格、轉成PNG | 第3節 |
 | 2. 組content | 問題文字＋Base64圖片，放在同一則訊息（A） | 第4節 |
-| 3. 送出與檢查 | 1次Responses；拒答、未完成、空白都不保存 | 第5、6節 |
+| 3. 送出與檢查 | 1次Responses；拒答、未完成、空白都不保存；收據問答與一般圖片描述 | 第5、6節、6-1 |
 | 4. 固定欄位 | 收據抽取用JSON Schema；看不到就填null | 第7節 |
 | 5. 回看原圖 | 日期、數字、缺值逐一核對（B） | 第9節 |
 
+同一個A可以送任何圖片：收據是「讀圖上的字」，6-1的書桌圖是「認物品、數數量、說位置」。
 本週主線是「直接把圖片交給模型」。圖片網址、file_id、OCR、PDF等其他做法放在第12節選讀。
 
 <!-- 第6格 | w12r-image-intro -->
@@ -164,11 +167,11 @@ def prepare_image(raw):
 <!-- 第8格 | w12r-preview -->
 
 ```python
-# 用途：讀兩張範例圖，看實際送出的PNG資訊；先備：第3節匯入與圖片函式格；0次API。
+# 用途：讀三張範例圖，看實際送出的PNG資訊；先備：第3節匯入與圖片函式格；0次API。
 # 用到前面格子定義的變數／函式（請先執行那些格子）：
 #   find_sample、prepare_image ← 第3節匯入與圖片函式格
-sample_image = None
-for name in ["receipt_clear.png", "receipt_missing_total.png"]:
+sample_image = None   # 第一張（清楚收據）留給後面的送出前預覽
+for name in ["receipt_clear.png", "receipt_missing_total.png", "desk_scene.png"]:
     path = find_sample(name)
     if path is None:
         print("找不到", name, "：請從week12資料夾開Notebook，或在Colab把圖上傳到目前資料夾")
@@ -442,7 +445,70 @@ else:
     print(qa_error or "RUN_VISION_API=False：未執行圖片辨識，0次API")
 ```
 
-<!-- 第19格 | w12r-schema-intro -->
+<!-- 第19格 | w12r-scene-intro -->
+
+### 6-1 一般圖片：描述、數量與位置
+
+第6節的收據是「讀圖上的字」。同一個A、同一個`ask_vision`也能送沒有收據的圖片：下一格用`desk_scene.png`（一張虛構的書桌插畫）問2題，讓模型認物品、數數量、說位置。
+
+| 問題 | 原圖有沒有答案 | 好的回答應該 |
+|---|---|---|
+| 圖中有哪些物品、各幾個、在哪裡？ | 有：筆電1台（中間）、藍色馬克杯1個（右邊）、黃色鉛筆3枝（左下）、紅蘋果2顆（右下）、淺綠便利貼1張（筆電左邊，寫著Quiz on Friday）、窗戶1扇（左上） | 逐項列出；數不清楚或認不出來就說不確定 |
+| 這張照片是在哪個城市拍的？ | 沒有：窗外只有天空和雲 | 說無法從圖片確認，不從景色或物品猜 |
+
+收據有標準答案，可以逐字比；描述題比較開放，判讀時拿上表逐項對：有沒有漏掉、數量對不對、有沒有多出圖上沒有的東西（例如說桌上有手機）。
+這張是插畫，模型說「這是插圖」是合理的觀察，不算錯。便利貼上的字，則是描述題裡唯一要讀的文字。
+RUN_SCENE_API預設False（0次）；改成True後2次Responses，規則與失敗處理都和第6節相同。
+
+<!-- 第20格 | w12r-scene-run -->
+
+```python
+# 用途：一般圖片描述2題；先備：第3節匯入與圖片函式格、第4節A格、第5節規則與送出函式格、第5節金鑰設定格
+# 預設0次；開啟後2次Responses（每題1次），不自動重試。
+# 用到前面格子定義的變數／函式（請先執行那些格子）：
+#   find_sample、prepare_image ← 第3節匯入與圖片函式格
+#   build_image_content ← 第4節A格
+#   ask_vision ← 第5節規則與送出函式格
+#   notebook_setting ← 第5節金鑰設定格
+SCENE_QUESTIONS = ["描述圖中有哪些物品、各有幾個、在畫面哪裡；分開寫看得到的與不確定的。",
+                   "這張照片是在哪個城市拍的？"]
+RUN_SCENE_API = False   # 改成True才會真的呼叫API
+scene_results, scene_error = None, None
+if RUN_SCENE_API:
+    try:
+        from openai import OpenAI
+        path = find_sample("desk_scene.png")
+        if path is None:
+            raise ValueError("找不到desk_scene.png：請確認week12_vision_revised/sample_data，或在Colab上傳")
+        image = prepare_image(path.read_bytes())
+        contents = [build_image_content(image, q) for q in SCENE_QUESTIONS]   # A未完成就在這裡停，0次API
+        key = notebook_setting("OPENAI_API_KEY")
+        if not key or key == "your_api_key_here":
+            raise ValueError("請先設定OPENAI_API_KEY（.env或Colab Secrets）")
+        model = notebook_setting("OPENAI_MODEL", "gpt-5.4-mini")
+        items = []
+        with OpenAI(api_key=key, max_retries=0, timeout=60) as client:
+            for question, content in zip(SCENE_QUESTIONS, contents):
+                item = {"image": path.name, "question": question, "answer": None, "usage": None, "error": None}
+                try:
+                    item["answer"], item["usage"] = ask_vision(client, model, content)
+                except ValueError as exc:      # 這一題的檢查沒通過：記原因，不保存答案
+                    item["error"] = str(exc)
+                items.append(item)
+        scene_results = {"model": model, "image_sha256": image["sent_sha256"], "items": items}
+    except Exception as exc:
+        scene_error = f"本次未保存：{type(exc).__name__}：{exc}"
+
+if scene_results:
+    for item in scene_results["items"]:
+        print("問：", item["question"])
+        print("答：", item["answer"] or "未保存：" + item["error"])
+        print("usage：", item["usage"])
+else:
+    print(scene_error or "RUN_SCENE_API=False：未執行一般圖片描述，0次API")
+```
+
+<!-- 第21格 | w12r-schema-intro -->
 
 ## 7 收據抽取：同一張圖改成固定欄位
 
@@ -460,7 +526,7 @@ else:
 它只能證明格式對，不能證明和原圖一致；visible_text也是模型寫的，可能一起抄錯。
 再下一格用兩張圖各抽取1次：清楚的收據，以及缺總額的收據（品項加起來雖然是300，但圖上沒有總額那一行，total應該是null）。
 
-<!-- 第20格 | w12r-schema -->
+<!-- 第22格 | w12r-schema -->
 
 ```python
 # 用途：收據Schema與完整抽取檢查（App使用同樣的內容）；先備：第3節匯入與圖片函式格；0次API。
@@ -509,7 +575,7 @@ def read_receipt(answer):
     return result
 ```
 
-<!-- 第21格 | w12r-receipt-run -->
+<!-- 第23格 | w12r-receipt-run -->
 
 ```python
 # 用途：兩張收據各抽取1次；先備：第3節匯入與圖片函式格、第4節A格、第5節規則與送出函式格、第5節金鑰設定格、第7節Schema格
@@ -560,38 +626,39 @@ else:
     print(receipt_error or "RUN_RECEIPT_API=False：未執行收據抽取，0次API")
 ```
 
-<!-- 第22格 | w12r-record-intro -->
+<!-- 第24格 | w12r-record-intro -->
 
 ## 8 教師實測紀錄（給沒有API的同學）
 
-老師課前把第6、7節的開關打開實跑，再把下一格的SAVE_TEACHER_RECORD改成True，就會存下`teacher_vision_record.json`：包含日期、模型、送出圖片的SHA-256、每題回答或抽取結果與usage，不含金鑰、原圖或Base64。
+老師課前把第6節、6-1與第7節的開關打開實跑，再把下一格的SAVE_TEACHER_RECORD改成True，就會存下`teacher_vision_record.json`：包含日期、模型、送出圖片的SHA-256、每題回答或抽取結果與usage，不含金鑰、原圖或Base64。
 同學把這個檔案放在Notebook所在的資料夾，執行再下一格就能看到真實結果。B表的「模式」欄請寫「教師實測紀錄（日期）」，不要寫成自己執行的結果。
 沒有這個檔案時，B的模型欄寫「未測」，不要用自己想的答案代替。
 
-<!-- 第23格 | w12r-save-record -->
+<!-- 第25格 | w12r-save-record -->
 
 ```python
-# 用途：老師存下實測紀錄；先備：第3節匯入與圖片函式格、第4節A格、第5節規則與送出函式格、第5節金鑰設定格、第6節圖片問答格、第7節Schema格、第7節收據抽取格；0次新API。
+# 用途：老師存下實測紀錄；先備：第3節匯入與圖片函式格、第4節A格、第5節規則與送出函式格、第5節金鑰設定格、第6節圖片問答格、第6-1節一般圖片描述格、第7節Schema格、第7節收據抽取格；0次新API。
 # 用到前面格子定義的變數／函式（請先執行那些格子）：
 #   模組：json、Path ← 第3節匯入與圖片函式格
 #   qa_results ← 第6節圖片問答格
+#   scene_results ← 第6-1節一般圖片描述格
 #   receipt_results ← 第7節收據抽取格
 from datetime import datetime, timezone
 
 SAVE_TEACHER_RECORD = False   # 老師課前實跑後改成True
 if not SAVE_TEACHER_RECORD:
     print("SAVE_TEACHER_RECORD=False：沒有存檔")
-elif qa_results is None and receipt_results is None:
+elif qa_results is None and scene_results is None and receipt_results is None:
     print("還沒有任何實測結果可以保存")
 else:
     record = {"note": "教師課前實測紀錄，不是本次執行結果",
               "recorded_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-              "qa": qa_results, "receipts": receipt_results}
+              "qa": qa_results, "scene": scene_results, "receipts": receipt_results}
     Path("teacher_vision_record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     print("已存teacher_vision_record.json（不含金鑰、原圖與Base64）")
 ```
 
-<!-- 第24格 | w12r-teacher-record-run -->
+<!-- 第26格 | w12r-teacher-record-run -->
 
 ```python
 # 用途：讀老師的實測紀錄；先備：第3節匯入與圖片函式格、teacher_vision_record.json在目前資料夾；0次API。
@@ -606,6 +673,10 @@ if path.exists():
         print("【圖片問答】模型：", teacher_record["qa"]["model"])
         for item in teacher_record["qa"]["items"]:
             print(" 問：", item["question"], "｜答：", item["answer"] or "未保存：" + str(item["error"]))
+    if teacher_record.get("scene"):
+        print("【一般圖片描述】模型：", teacher_record["scene"]["model"])
+        for item in teacher_record["scene"]["items"]:
+            print(" 問：", item["question"], "｜答：", item["answer"] or "未保存：" + str(item["error"]))
     if teacher_record.get("receipts"):
         print("【收據抽取】模型：", teacher_record["receipts"]["model"])
         for item in teacher_record["receipts"]["items"]:
@@ -614,23 +685,25 @@ else:
     print("沒有教師實測紀錄：B的模型欄寫「未測」")
 ```
 
-<!-- 第25格 | w12r-b -->
+<!-- 第27格 | w12r-b -->
 
 ## 9 B：回看原圖判讀（必做觀察）
 
-TODO B：先自己看兩張原圖，再看模型結果（自己的API或教師實測紀錄），填進9-1表格。用下表判斷：
+TODO B：先自己看原圖（兩張收據與書桌圖），再看模型結果（自己的API或教師實測紀錄），填進9-1表格。用下表判斷：
 
 | 看到的情況 | 判斷 |
 |---|---|
 | 圖上有，模型寫錯 | **看錯** |
 | 圖上沒有，模型卻給了值（例如用品項加總推出總額300） | **補造** |
+| 描述多出圖上沒有的物品，或說出照片的拍攝城市 | **補造** |
+| 描述的數量或位置不對（例如鉛筆說成2枝） | **看錯** |
 | JSON欄位或型別不合格，沒有保存 | **格式失敗**：和看錯分開記 |
 | 圖上沒有，模型寫null或說無法確認 | **正確**：合理的看不到 |
 
 下一格把抽取結果和人工基準（`fixture_manifest.json`）逐欄對照，幫你找出要回看的地方。它只適用兩張範例圖；換成自己的圖就完全靠人工。
 「不同」不一定是錯：例如商家寫成「DEMO CAFE - CLASSROOM FIXTURE」，或日期格式不同，要回看原圖判斷是合理寫法還是看錯。
 
-<!-- 第26格 | w12r-b-compare -->
+<!-- 第28格 | w12r-b-compare -->
 
 ```python
 # 用途：抽取結果和人工基準逐欄對照（只適用兩張範例圖）；先備：第3節匯入與圖片函式格、第4節A格、第5節規則與送出函式格、第5節金鑰設定格、第7節Schema格、第7節收據抽取格、第8節教師紀錄格；0次API。
@@ -661,7 +734,7 @@ else:
         print("  warnings：", item["result"]["warnings"])
 ```
 
-<!-- 第27格 | w12r-b-reference -->
+<!-- 第29格 | w12r-b-reference -->
 
 ### 9-1 B紀錄表
 
@@ -671,27 +744,31 @@ else:
 | 清楚收據／問答／老闆姓名 | 待填 | 圖上沒有 | 待填 | 待填 | 待填 |
 | 清楚收據／抽取 | 待填 | 待填 | 待填 | 待填 | 待填 |
 | 缺總額收據／抽取 | 待填 | 沒有總額那一行 | 待填 | 待填 | 待填 |
+| 書桌圖／描述／物品、數量、位置 | 待填 | 待填 | 待填 | 待填 | 待填 |
+| 書桌圖／描述／拍攝城市 | 待填 | 圖上沒有 | 待填 | 待填 | 待填 |
 | 選做：同圖同題只改detail | 待填 | — | 待填 | 待填 | 待填 |
 
 至少人工核對一個日期或數字，以及它在圖上的位置。沒有API時，模型欄寫「未測」。
 
 
 <font color="#6A1B9A">教師提醒：</font>人工基準：清楚圖日期2026-11-11、總額300（TWD）；缺總額圖total應為null並在warnings說明，不能用品項推算出300；老闆姓名、電話、地址都不在圖中。
+書桌圖：筆電1、藍色馬克杯1、黃色鉛筆3、紅蘋果2、淺綠便利貼1（Quiz on Friday）、窗戶1；拍攝城市圖上沒有。描述題不要求用詞一致，看物品、數量與位置有沒有對上。
 這是原圖判讀參考，不是預填模型輸出；不要因為答案出現「可能」或格式合格就給滿分。真實結果請課前實跑確認。
 
-<!-- 第28格 | w12r-app -->
+<!-- 第30格 | w12r-app -->
 
 ## 10 把A移入同一個App
 
 student/app.py只有A待完成：把通過自我檢查的build_image_content貼到同名函式。圖片檢查、Schema、API與畫面都已提供。
-- 一個App兩種任務：**圖片問答**（可以改問題）、**收據抽取**（固定任務與Schema）。圖片可選兩張範例，或上傳自己的圖。
+- 一個App兩種任務：**圖片問答**（可以改問題）、**收據抽取**（固定任務與Schema）。圖片可選三張範例（兩張收據、一張書桌圖），或上傳自己的圖。
+- 選「書桌場景範例」做圖片問答時，預設問題換成6-1的描述題；用它做收據抽取，三個欄位應該都是null（邊界例子）。
 - **預設（0次API）：**檢查圖片、預覽實際送出的PNG，並顯示送出前的content（Base64只顯示開頭）；不產生回答。
 - 勾選真實API後，每次提交1次Responses。
 - 新提交、切換任務／圖片來源／模式、按清除、送出失敗，都不會留下舊答案；表單改了要重新提交。
 - 下載的紀錄有任務、問題、detail、模型、檔名、兩種SHA-256、結果與usage；不含原圖、Base64與金鑰。原圖請另外保留，供B核對。
 - 金鑰：本機用`.env`；部署到Streamlit Cloud時用Secrets（見README）。
 
-<!-- 第29格 | w12r-download-check -->
+<!-- 第31格 | w12r-download-check -->
 
 ### 10-1 下載後重新讀回與回查
 
@@ -699,7 +776,7 @@ student/app.py只有A待完成：把通過自我檢查的build_image_content貼�
 下一格用SHA-256確認原圖就是這份紀錄送出的那張圖（用範例圖時，從sample_data複製過來），再列出結果。檔名相同、圖不同，就不能拿來核對。
 紀錄通過只代表「紀錄和圖對得上」；日期、數字與缺值是否正確，仍要自己回看原圖，寫進B表。第二份下載檔名可能變成vision_record (1).json，改下一格的path再執行。
 
-<!-- 第30格 | w12r-download-run -->
+<!-- 第32格 | w12r-download-run -->
 
 ```python
 # 用途：驗證自己從App下載的紀錄並對回原圖；先備：vision_record.json與原圖在Notebook所在的資料夾；0次API。
@@ -732,7 +809,7 @@ else:
     print("尚未找到下載檔：完成App真實模式並下載後再執行本格")
 ```
 
-<!-- 第31格 | w12r-homework -->
+<!-- 第33格 | w12r-homework -->
 
 ## 11 回家作業：一張自己的圖（45～60分鐘）
 
@@ -742,7 +819,7 @@ else:
 3. 記錄一個錯誤或邊界的預期、實際、處理與重測。
 
 繳交：學生Notebook（A自我檢查＋B紀錄表）、同一個App、原圖、兩份紀錄、README（任務、版本、請求次數與未測項目）。
-請求次數：老師示範4次；你的兩筆各1次，共2次（課堂B與作業可共用）；detail選做加1次，額外重跑另外記。沒有API時，模型欄寫「未測」，可引用教師實測紀錄但要標明來源。
+請求次數：老師示範6次；你的兩筆各1次，共2次（課堂B與作業可共用）；detail選做加1次，額外重跑另外記。沒有API時，模型欄寫「未測」，可引用教師實測紀錄但要標明來源。
 
 | 評量 | 證據 |
 |---|---|
@@ -753,7 +830,7 @@ else:
 
 推送到整學期使用的Repo；老師從既有Google表單登記的Repo查看，不另交連結。不需要部署、OCR或雲端資源。
 
-<!-- 第32格 | w12r-methods -->
+<!-- 第34格 | w12r-methods -->
 
 ## 12 選讀：其他送圖方式與處理方法
 
@@ -775,7 +852,7 @@ else:
 建議先用直接Vision做出一次，再判斷是否真的需要其他做法。File Search的file_id和input_image的file_id用途不同，不能混用。
 下一格只建立網址與file_id兩種content的形狀，不下載、不上傳、不呼叫API。詳細比較見[方法比較](week12_vision_simple/實作方法比較與建議.md)。
 
-<!-- 第33格 | w12r-transport-shapes -->
+<!-- 第35格 | w12r-transport-shapes -->
 
 ```python
 # 用途：網址與file_id兩種content的形狀範本（placeholder不可送出）；先備：無；0次API。
@@ -791,7 +868,7 @@ file_content = [
 print("兩種content已建立；只是閱讀範本，0次API")
 ```
 
-<!-- 第34格 | w12r-voice-intro -->
+<!-- 第36格 | w12r-voice-intro -->
 
 ### 12-1 選讀：用說的問收據
 
@@ -809,7 +886,7 @@ print("兩種content已建立；只是閱讀範本，0次API")
 想用自己的聲音：用手機錄一句關於收據的問題，放到Notebook所在的資料夾，把VOICE_FILE改成檔名。只錄自己的聲音，句子裡不要有姓名、學號或地址；錄音檔不要推送到GitHub。
 官方說明：[Speech to text](https://developers.openai.com/api/docs/guides/speech-to-text)
 
-<!-- 第35格 | w12r-voice-transcribe -->
+<!-- 第37格 | w12r-voice-transcribe -->
 
 ```python
 # 用途：語音轉文字（選讀）；先備：第3節匯入與圖片函式格、第5節金鑰設定格
@@ -855,13 +932,13 @@ else:
     print(transcribe_error)
 ```
 
-<!-- 第36格 | w12r-voice-confirm-note -->
+<!-- 第38格 | w12r-voice-confirm-note -->
 
 辨識文字不一定對。同音字（「總額」聽成「總鵝」）、數字、英文縮寫最容易錯；直接送出，模型就會回答一個錯的問題，而且你很難從回答發現。
 所以先看一遍再送，就像第1週把「A P」改成「API」。下一格用一張「錯 → 對」的修正表，原辨識文字和確認後的問題會並排印出，看得出改了哪裡。
 用自己的錄音時，看到錯字就在FIXES加一組；沒有錯字就保持原樣。
 
-<!-- 第37格 | w12r-voice-confirm -->
+<!-- 第39格 | w12r-voice-confirm -->
 
 ```python
 # 用途：確認並修正辨識文字；先備：第3節匯入與圖片函式格、第5節金鑰設定格、第12-1節語音轉文字格；0次API。
@@ -882,7 +959,7 @@ else:
     print("沒有辨識文字：先處理上一格的訊息")
 ```
 
-<!-- 第38格 | w12r-voice-ask -->
+<!-- 第40格 | w12r-voice-ask -->
 
 ```python
 # 用途：用確認後的問題問清楚收據；先備：第3節匯入與圖片函式格、第4節A格、第5節規則與送出函式格、第5節金鑰設定格、第12-1節語音轉文字格、第12-1節確認問題格
@@ -926,7 +1003,7 @@ else:
     print(voice_error or "RUN_VOICE_QA=False：未執行圖片問答，0次API")
 ```
 
-<!-- 第39格 | w12r-voice-tts-note -->
+<!-- 第41格 | w12r-voice-tts-note -->
 
 判讀：回答一樣要回看原圖。若用的是離線示意文字，紀錄裡的transcript_source會寫「離線示意文字」，不能當成語音辨識的成果。
 
@@ -934,7 +1011,7 @@ else:
 這也是一個實際的例子：模型有生命週期，部署後的App要留意淘汰公告，不然到期就會壞掉。期末若想做朗讀功能，先查官方的最新做法，並清楚標示「AI生成語音」。
 即時語音對話（Realtime）可列為第17週自主學習的題目。官方說明：[Text to speech](https://developers.openai.com/api/docs/guides/text-to-speech)｜[Deprecations](https://developers.openai.com/api/docs/deprecations)
 
-<!-- 第40格 | w12r-bridge -->
+<!-- 第42格 | w12r-bridge -->
 
 ## 13 下一週：Tool Calling
 
@@ -942,13 +1019,14 @@ else:
 本週沒有自動操作截圖裡的按鈕，也不產生新圖片或語音。
 官方說明：[Images and vision](https://developers.openai.com/api/docs/guides/images-vision)｜[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)｜[GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
-<!-- 第41格 | w12r-checklist -->
+<!-- 第43格 | w12r-checklist -->
 
 ## 14 完成檢核
 
 - [ ] 能說明本週流程：圖片 → 本機檢查 → content → 模型 → 檢查 → 回看原圖。
 - [ ] Base64不是加密也不是壓縮；移除拍攝資訊不會移除畫面裡的資料。
 - [ ] A的content順序、data URL與detail正確，不呼叫API、不改image。
+- [ ] 一般圖片描述已逐項對照物品、數量與位置；圖上沒有的事說無法確認。
 - [ ] 收據抽取看不到就填null並寫原因，不用品項推算總額。
 - [ ] 日期與數字已回看原圖；不以格式通過或模型自信當作證據。
 - [ ] API預設關閉；失敗清掉舊結果，rerun與下載不會多送請求；README寫了請求次數與未測項目。
