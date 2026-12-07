@@ -9,6 +9,10 @@
 - 製作或修訂教材前，先讀`skills/course-material-authoring/SKILL.md`與`references/conventions.md`。
 - 專案可能在兩台電腦上（`E:\Git Repos\...`、`K:\...`）。以實際位置為準，換電腦先看Git狀態。
 
+## 新一週教材的流程
+
+先由Codex產生規劃與首版，再由Claude另存修訂版。整套流程寫在`.claude/skills/weekly-material/`，用`/weekly-material NN`啟動。流程中有兩個關卡：一是同意規劃，二是選擇要做的修訂項目；兩者都要等使用者決定。
+
 ## 版本規則
 
 - **Codex版是正式主線**。Claude版（檔名含`_claude`／`Claude生成`）只作比較或備援。

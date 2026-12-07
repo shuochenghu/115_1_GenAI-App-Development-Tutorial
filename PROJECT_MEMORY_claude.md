@@ -2,6 +2,16 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 每週教材半自動流程技能weekly-material（2026-12-07，Claude Code依使用者要求）
+
+- 使用者的作業模式是「Codex先產生教材，Claude再修改」，這次要求把它做成可自動化的流程。新增Claude Code專案技能`.claude/skills/weekly-material/`，呼叫方式是`/weekly-material NN`（下次開啟session才會出現）。
+  - `SKILL.md`：分五個階段，各階段的執行者為：0盤點→1規劃（Codex）→⏸關卡一（使用者同意規劃）→2首版（Codex，Claude另跑verify複驗，失敗時交回Codex最多2次）→3檢視（Claude產出`review.md`：必修／建議／可不改）→⏸關卡二（使用者選項目）→4修訂版（Claude，`_revised`、`wNNr-`）→5收尾（兩份MEMORY）。
+  - `references/codex-prompts.md`：給Codex的提示範本，有規劃、規劃修改、首版、首版修正四種。
+  - `references/revision-checklist.md`：把第9～14週使用者提過的要求整理成檢查清單。
+- Codex的執行方式：在背景跑`codex exec -C . -s workspace-write -o output/weekly_material/weekNN/stageX_result.md - < stageX_prompt.md`。執行紀錄與`status.md`放在`output/weekly_material/weekNN/`，供換電腦或換session時接續；`.log`已加進`.gitignore`。Codex遇到沙箱或網路問題時，先問使用者，不自行放寬權限。Codex的`PROJECT_MEMORY.md`章節由Codex自己寫，Claude不改。
+- `.gitignore`另外加入`.claude/settings.local.json`（個人權限設定）。
+- 驗證：SKILL.md frontmatter可以解析；`codex exec`以read-only、stdin加`-o`做了一次煙霧測試，非互動執行可回傳結果（Codex登入ChatGPT，使用方案額度）。`workspace-write`實際寫檔、長時間背景執行、完整跑一週流程都還沒測，預計用第15週試跑。真實付費API 0次。未commit／push。
+
 ## 第12週修訂版：6-2截圖理解（2026-12-06，Claude Code依使用者要求）
 
 - 接續同日6-1（見下一節）：使用者要求補上課綱第12週的「截圖理解」，先看規劃後說「開始修改」。原課堂簡化版未改。

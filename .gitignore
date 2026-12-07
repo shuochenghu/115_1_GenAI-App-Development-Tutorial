@@ -2,3 +2,8 @@
 .venv-classroom/
 **/__pycache__/
 *.py[cod]
+
+# 每週教材流程的Codex執行紀錄（可能很大）
+output/weekly_material/**/*.log
+# Claude Code個人設定（不入版控）
+.claude/settings.local.json
