@@ -1,0 +1,3 @@
+ M PROJECT_MEMORY.md
+?? output/weekly_material/
+?? week15/

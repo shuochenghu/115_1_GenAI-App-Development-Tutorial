@@ -1,0 +1,8 @@
+ M PROJECT_MEMORY.md
+ M "\347\224\237\346\210\220\345\274\217AI\346\207\211\347\224\250\351\226\213\347\231\274_16\345\221\250\350\252\262\347\250\213\345\244\247\347\266\261.md"
+?? output/weekly_material/
+?? scripts/build_week15.py
+?? scripts/templates/week15_mcp_client.py
+?? scripts/templates/week15_mcp_server.py
+?? scripts/verify_week15.py
+?? week15/

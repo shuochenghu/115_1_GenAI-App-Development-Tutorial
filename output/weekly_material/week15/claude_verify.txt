@@ -1,0 +1,2 @@
+FAIL：離線子集通過，但缺MCP SDK。請在.venv安裝mcp==1.26.0後重跑。
+{"offline_assertions": 156, "sdk_sessions": 0, "tools/list": 0, "tools/call": 0, "mock_api": 0, "paid_api": 0, "external_http": 0}

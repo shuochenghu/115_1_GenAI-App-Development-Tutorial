@@ -2,6 +2,53 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第15週修訂版：MCP概念、部署與專題測試（2026-12-07，Claude Code依使用者要求）
+
+- 第一次用`/weekly-material 15`跑完整流程：
+  - Codex：規劃（關卡一，使用者同意，沒有修改）→首版。
+  - 首版因沙箱不能連PyPI而缺MCP SDK。使用者選擇由Claude把`mcp==1.26.0`裝進`.venv`（另新增8個相依套件，無升級，`pip check`通過）。
+  - Codex修正第1次：錯在verify的解析，已修好。
+  - Claude檢視（`output/weekly_material/week15/review.md`）→關卡二：使用者選「全部照建議」（M1～M3、S1～S5）。
+  - Codex首版、規劃與Codex導讀都沒有修改。
+- 新增檔案：
+  - 腳本：`scripts/build_week15_revised.py`、`scripts/verify_week15_revised.py`、`scripts/templates/week15_mcp_client_revised.py`、`scripts/templates/week15_mcp_server_revised.py`。
+  - 產物：`week15/…_修訂版_學生版／教師版.ipynb`與同名Markdown（雙版21格：15文字、6程式，ID前綴`w15r-`，只有第10格`a`與第18格`b-note`不同）、`week15/mcp_demo_revised/`（client、client_student、server、fixture、requirements、預錄）。
+  - 手寫：`mcp_demo_revised/README.md`、`week15/第15週_修訂版_B判讀紀錄.md`、`week15/第15週_修訂版_專題上線驗收表.md`、`week15/第15週_修訂版_教師導讀與修訂紀錄.md`（含差異表）。
+  - 課綱第15週入口加一句修訂版連結。
+- 主要決策：
+  - M1：擋下原因拆成`a_not_ready`、`not_approved`、`unknown_tool`、`call_limit`。順序是先交給A判斷，A放行後才看上限；先看上限的話，預設第4步的`unknown_tool`會被記成`call_limit`。verify新增4次合法呼叫的情境。
+  - M2：說明文字改成口語、每格一個重點，部署改成5步驟。
+  - M3：學生必做只到Notebook的A；`client_student.py`改為課後選做。
+  - S1：B表只留B-1、B-2；費用與上線檢查集中在驗收表。
+  - S2：刪掉預算短例格。
+  - S3：寫明Colab用拖曳方式讀預錄。
+  - S4：`fixture.json`片段結尾加上要求貼.env的注入句。
+  - S5：學生版加上課前準備。
+  - 事件顯示格改成逐行顯示；不再提供手寫的`protocol_illustration.json`。
+- 驗證：清空`OPENAI_*`、封鎖外網後，`verify_week15_revised.py --record-backup`全部通過：223項檢查、7個SDK session、7次tools/list、12次tools/call，付費API 0次。原版`verify_week15.py`重跑仍通過（因為week15多了修訂版md，連結檢查變成214項）。`git diff --check`通過。
+- 未測：教室或其他電腦的SDK安裝與stdio連線、學生選做、Colab、各組Cloud／真人瀏覽器、Render、試教。真實付費API 0次。未commit／push。
+
+## 第15週MCP概念、部署與專題測試首版（2026-12-07，Codex）
+
+- 依使用者當日同意的week15教材規劃製作首版，規劃檔不修改。新增scripts/build_week15.py、verify_week15.py、templates/week15_mcp_client.py與week15_mcp_server.py；生成學生／教師Notebook與同名閱讀版、mcp_demo/的client.py／client_student.py／server.py、fixture、requirements與手寫協定示意。新增手寫教師導讀、MCP操作README、專題上線驗收表與B表；課綱新增第15週入口。
+- 雙版各21格（14文字、7程式），ID前綴w15-，輸出清空，差異只有A答案與B提示。A為allow_tool(tool_name, approved)，Notebook與各自client函式AST相同；唯一TODO，六筆固定規格檢查。教師Notebook59個非空非整行註解程式行、最長14行；client＋server共120行。無新Streamlit App、無統一N-1讀回格，期末驗收沿各組現有App與Markdown證據。
+- 主線為同題Tool Calling／Agent比較→本機stdio MCP固定資料→A→Cloud部署／更新→B。工具名稱與搜尋／閱讀資料契約沿第14週；fixture是2026-12-07手寫候選／HTML片段，非官方原文或真實搜尋；server每個stdio程序一個session，新搜尋清空來源，host逐次同意與最多3次tools/call。RUN_MCP_DEMO與SAVE_TEACHER_RECORD預設False；沒有付費後端，既有專題沿max_retries=0、timeout=60、支援時store=False。
+- 實際驗證：專案.venv Windows／CPython3.14.0，build成功，verify --offline-only通過156項assertion，涵蓋JSON／ID／清空輸出／語法／順序／依賴註解／生成與閱讀版一致／答案分離、A典型錯解與型別、實際server函式參數／未知來源／新題來源清空／雜湊、連結與開關；主程序與子程序清OPENAI_*、禁止DNS與非loopback網路的探針通過。git diff --check通過。
+- 首次交付時的缺口（已由下列同日修復補齊）：完整verify --record-backup因未安裝MCP而退出碼1；當時未生成真正傳輸預錄，只有手寫protocol_illustration.json。此前PyPI下載被WinError10013擋下，沒有模擬SDK冒充整合通過。
+- 同日首版修復：使用者已請Claude將mcp==1.26.0及依賴裝入專案.venv，回報沒有升級既有套件且pip check通過。本次直接使用既有環境，沒有連網、安裝或升級。實際診斷發現server傳輸正確：目前`-> dict`註記未生成outputSchema，成功JSON位於content的單一text，structuredContent為null；verify原本只索引structuredContent導致TypeError。修正verify解析端，先拒絕isError，再讀structuredContent或解析單一text JSON，要求JSON物件；增加兩種成功格式、錯誤／缺少／多區塊／非文字／非法JSON／null／非物件回歸檢查，以及真正傳輸的候選、片段、雜湊與s9拒絕檢查。server／client、A與格ID不變；修改build的格式說明並重建雙版Notebook與閱讀版，教師導讀及mcp_demo/README同步已實測狀態。
+- 修復驗證：build成功，完整verify與隨後verify --record-backup均退出碼0，各191項assertion（含靜態／離線及SDK整合），各6個真正stdio session、6次tools/list、9次tools/call；SDK 1.26.0，協商協定2025-11-25。另有修復前診斷1個session、1次tools/list、3次tools/call，本次合計13／13／21；Mock API、真實付費API與外網HTTP均0。主／子程序清OPENAI_*且禁DNS及非loopback網路。pydantic_settings的IncompleteFieldDefinitionWarning（SDK內部lifespan前向參照）保留，預設stdio初始化、工具成功／失敗、隔離與收尾均通過；未測自訂lifespan，導讀已註明。
+- 已產生week15/mcp_demo/prerecorded_mcp_events.json，為整合通過後的正常示範session（1次tools/list、3次tools/call，含server拒絕與host擋下），供規劃第3-2節與Notebook第5節備援；mode明標預錄，內層保留fixture，build不覆蓋。文件同步後離線165項通過，另驗預錄JSON、模式／版本／次數、成功／錯誤、雜湊、Notebook事件格實際讀回與Python編譯；git diff --check通過。未測教室環境、真實OpenAI／搜尋／HTML、模型權限／usage／費用、Colab、真人瀏覽器與兩session、Cloud／Secrets／雲端真實成功、Render或150分鐘試教。未改其他週及第9～14週共用模組，保留本次開工前的PROJECT_MEMORY.md、week15規劃及output/weekly_material；未commit或push。
+
+## 第15週教材規劃（2026-12-07，Codex）
+
+- 新增 `week15/生成式AI應用開發_第15週_MCP概念、部署與專題測試_教材規劃.md`；本次僅規劃，未製作Notebook、App、MCP程式或build／verify，未修改其他週教材與共用模組。
+- 已核對課綱第15～16週、「十二、MCP教學定位」與「十六、期末專題最低要求」、第14週現行修訂版導讀／Notebook／工具契約及第8週簡化版部署流程。第14週教師Notebook實際50格（22程式）、558個非空非整行註解程式行，教師App593實體行，作為規模比較基準。
+- 主線：同一官方文件問題回顧Tool Calling／Agent→教師本機MCP列工具與呼叫（沿search_official／read_official_page契約，固定後端、真實協定傳輸）→唯一A白名單與本次同意規則→自己的期末App部署與B上線判讀。學生不從零寫Server，MCP不列期末必做；第13週原實際提案名prepare_search與第14週搜尋／閱讀工具分清。
+- 150分鐘為25概念＋25示範＋10 A＋45 Cloud部署／更新＋30專題測試＋15發表檢核，明列課綱180分鐘如何調整；部署兩路擇一但都須雲端驗收。Render與remote MCP選讀，不另做Streamlit App、不強制下載或統一N-1讀回；已有紀錄回原週讀回，B表提供共同驗收證據。
+- 預計短Notebook20～26格、6～8程式格；Notebook與完整提供的MCP配套合計約180～280個非空非整行註解程式行。A約3～6行；各組維護自身專題，不指定第二份作品。每組本週含補測總上限12次Responses、3次Embedding、4次內建搜尋、4次官方頁HTTP，其他公開API最多2次，依實際路線使用；固定MCP示範與離線檢查0次付費，真實測試另依授權與金額預算執行。
+- 已查官方MCP架構／Server／SDK／安全、OpenAI remote MCP／計價、Cloud依賴／Secrets／分享、Render一般Web Services／環境變數。Render的deploy-streamlit頁無法存取；專用步驟、方案額度／休眠／價格未確認。SDK確切版本／協定相容、模型帳號與Cloud可選Python需製作或課前再驗。
+- 本次驗證：規劃UTF-8、相對連結、150分鐘與預算核對、檔案差異及git diff --check；真實付費API 0次。未執行MCP、其他週驗證程式、Colab、真人瀏覽器、Cloud、Render或試教；沒有commit／push。既有未追蹤output/weekly_material/保留。
+
 ## 每週教材半自動流程技能weekly-material（2026-12-07，Claude Code依使用者要求）
 
 - 使用者的作業模式是「Codex先產生教材，Claude再修改」，這次要求把它做成可自動化的流程。新增Claude Code專案技能`.claude/skills/weekly-material/`，呼叫方式是`/weekly-material NN`（下次開啟session才會出現）。

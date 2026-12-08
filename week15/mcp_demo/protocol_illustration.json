@@ -1,0 +1,12 @@
+{
+  "mode": "協定示意，未實際連MCP（手寫，不是預錄）",
+  "sdk": null,
+  "protocol": null,
+  "events": [
+    {
+      "kind": "示意",
+      "expected": "列工具→搜尋s1→讀s1→server拒絕s9→host擋未知工具"
+    }
+  ],
+  "counts": null
+}
