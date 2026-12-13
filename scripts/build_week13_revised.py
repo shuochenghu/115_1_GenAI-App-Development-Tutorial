@@ -2,6 +2,8 @@
 
 原課堂簡化版（build_week13_simple.py與week13_web_tools_simple）保留不動。
 修訂重點：模型改寫search_query、離線看協定、Skill對照、來源比對放寬、用語與排版。
+2026-12-09再檢視：格首改「用途；先備；N次API」、金鑰設定格共用、第一階段組好followup交給第二階段、
+提案與網址檢查精簡、函式參數說明、讀回格改名不蓋前面變數、開場與App節文字精簡。
 """
 from notebook_cell_notes import annotate_dependencies
 import json
@@ -99,28 +101,23 @@ READ_CALL = block('''
     def read_function_call(response, scope):
         """完整提供：只接受一個已完成、名稱與範圍都符合本次任務的呼叫。
 
-        回傳：(call, arguments)；不合格時丟出ValueError，程式不執行任何函式。
+        response：第一次Responses的回應物件（client.responses.create的回傳值）。
+        scope：使用者選的範圍"Python"或"Streamlit"，用來確認模型沒有換範圍。
+        回傳：(call, arguments)；call是function_call項目，arguments是解析後的dict。
+        不合格時丟出ValueError，程式不執行任何函式。
         """
-        # 1. 和第12週read_answer相同：先處理拒答，再確認回應完成
-        for item in response.output:
-            if item.type == "message" and any(c.type == "refusal" for c in item.content):
-                raise ValueError("模型拒答，不執行工具")
+        # 1. 回應要完成；未完成（例如輸出被截斷）時參數可能不完整
         if response.status != "completed":
             raise ValueError("工具提案未完成，不執行部分參數")
 
-        # 2. 只接受一個prepare_search呼叫；其他名稱一律不執行
+        # 2. 只接受一個prepare_search呼叫；拒答或其他名稱一律不執行
         calls = [item for item in response.output if item.type == "function_call"]
-        if len(calls) != 1 or calls[0].name != "prepare_search" or not calls[0].call_id:
-            raise ValueError("只接受一個prepare_search呼叫；不執行其他名稱")
+        if len(calls) != 1 or calls[0].name != "prepare_search":
+            raise ValueError("沒有收到唯一的prepare_search呼叫（可能拒答），不執行任何函式")
         call = calls[0]
 
-        # 3. arguments是JSON字串：先解析，欄位要剛好是Schema定義的兩個
-        try:
-            arguments = json.loads(call.arguments)
-        except json.JSONDecodeError:
-            raise ValueError("工具參數不是合法JSON") from None
-        if not isinstance(arguments, dict) or set(arguments) != {"search_query", "scope"}:
-            raise ValueError("工具參數欄位不符合Schema")
+        # 3. arguments是JSON字串；strict=True已保證欄位照Schema，解析成dict即可
+        arguments = json.loads(call.arguments)
 
         # 4. 範圍由使用者決定，模型不能換
         if arguments["scope"] != scope:
@@ -130,16 +127,20 @@ READ_CALL = block('''
 
 SAFE_URL = block('''
     def allowed_url(url, domains):
-        """完整提供：網址必須是http(s)且屬於指定網域；不接受docs.python.org.evil.example這類假網域。"""
-        part = urlsplit(url)
-        host = (part.hostname or "").lower()
-        return (part.scheme in {"http", "https"} and not part.username and not part.password
-                and not any(c in url for c in "\\r\\n<>")
-                and any(host == d or host.endswith("." + d) for d in domains))
+        """完整提供：網址的主機是否屬於指定網域（含子網域），回傳True或False。
+
+        url：要檢查的網址字串；domains：允許的網域list，例如["docs.streamlit.io"]。
+        主機要「完全相同」或「以.網域結尾」，所以docs.python.org.evil.example這類假網域不會通過。
+        """
+        host = (urlsplit(url).hostname or "").lower()
+        return any(host == d or host.endswith("." + d) for d in domains)
 
 
     def page_of(url):
-        """完整提供：只留主機＋路徑，判斷是不是同一頁（忽略#錨點與?追蹤參數）。"""
+        """完整提供：只留主機＋路徑，判斷是不是同一頁（忽略#錨點與?追蹤參數）。
+
+        url：網址字串。例如.../app-dependencies?utm_source=openai#x與.../app-dependencies回傳相同的值。
+        """
         part = urlsplit(url)
         return (part.hostname or "").lower() + part.path.rstrip("/")
 ''')
@@ -148,6 +149,8 @@ READ_SEARCH = block('''
     def read_search_result(response, domains):
         """完整提供：依序檢查搜尋紀錄、查閱來源、引用與答案，全部通過才回傳。
 
+        response：用了web_search的Responses回應物件。
+        domains：A回傳的allowed_domains，來源與引用都必須在這些網域內。
         回傳：dict，含answer、citations、consulted_urls、search_queries。
         可能錯誤：任何一項不合格就丟出ValueError，不保存部分結果。
         """
@@ -174,8 +177,6 @@ READ_SEARCH = block('''
             if item.type != "message":
                 continue
             for content in item.content:
-                if content.type == "refusal":
-                    raise ValueError("模型拒答，不保存答案")
                 for note in getattr(content, "annotations", None) or []:
                     if note.type != "url_citation":
                         continue
@@ -185,7 +186,7 @@ READ_SEARCH = block('''
                     if citation not in citations:
                         citations.append(citation)
 
-        # 4. 答案：要有文字，也要至少一個引用
+        # 4. 答案：要有文字，也要至少一個引用（拒答時沒有一般文字，也會在這裡停下）
         answer = response.output_text.strip()
         if not answer or not citations:
             raise ValueError("沒有可引用的答案；請記錄查無資料或缺引用，不自行補造")
@@ -196,10 +197,10 @@ READ_SEARCH = block('''
 # 兩次Responses的參數：Notebook與App共用，避免兩邊不一致。
 FIRST_SEND = block('''
     first = client.responses.create(
-        model=model,
-        instructions=INSTRUCTIONS,
-        input=user_input,
-        tools=[TOOL],
+        model=model,                # 模型名稱，例如gpt-5.4-mini
+        instructions=INSTRUCTIONS,  # 第5節的固定指示，兩次請求共用
+        input=user_input,           # 本次輸入：使用者問題＋選的範圍
+        tools=[TOOL],               # 這次只提供prepare_search一個工具
         tool_choice={"type": "function", "name": "prepare_search"},  # 強制呼叫這個工具
         parallel_tool_calls=False,  # 一次只提出一個呼叫
         include=["reasoning.encrypted_content"],  # 推理項目要在第二次原樣帶回
@@ -211,9 +212,10 @@ WEB_SEND = block('''
     response = client.responses.create(
         model=model,
         instructions=INSTRUCTIONS,
-        input=followup,
+        input=followup,  # 原輸入＋第一次完整輸出＋函式結果
+        # 這次只提供web_search；filters限制只搜A給的網域（含子網域）
         tools=[{"type": "web_search", "filters": {"allowed_domains": task["allowed_domains"]}}],
-        tool_choice={"type": "web_search"},
+        tool_choice={"type": "web_search"},  # 這次一定要搜尋
         max_tool_calls=1,  # 最多呼叫1次搜尋工具
         include=["web_search_call.action.sources"],  # 要求回傳查閱來源
         max_output_tokens=1800,
@@ -347,7 +349,7 @@ SAMPLE_ARGUMENTS = '{"search_query": "requirements.txt Community Cloud dependenc
 
 
 # 程式格的口語名稱；節次由前一個標題自動決定（標註見notebook_cell_notes.py）
-CELL_NOUNS = {"install": "安裝格", "colab": "Colab金鑰格", "policy": "規格資料格", "sample-call": "手寫function_call格", "a": "A格", "a-check": "A自我檢查格", "call-reader": "提案檢查函式格", "roundtrip": "離線來回格", "first": "第一階段API格", "url": "網址函式格", "reader": "搜尋結果檢查格", "second": "第二階段API格", "direct-code": "選讀直接搜尋格", "download-run": "下載回查格"}
+CELL_NOUNS = {"install": "安裝格", "api-setup": "金鑰設定格","policy": "規格資料格", "sample-call": "手寫function_call格", "a": "A格", "a-check": "A自我檢查格", "call-reader": "提案檢查函式格", "roundtrip": "離線來回格", "first": "第一階段API格", "url": "網址函式格", "reader": "搜尋結果檢查格", "second": "第二階段API格", "direct-code": "選讀直接搜尋格", "download-run": "下載回查格"}
 TAG_ALIASES = {"A": "a"}   # 先備裡的舊寫法
 
 
@@ -367,7 +369,7 @@ def cells_for(teacher):
         # 第13週｜Tool Calling、Skill-like模組與網路搜尋・修訂版（{'教師版' if teacher else '學生版'}）
 
         本週流程：**使用者提問→模型提出函式呼叫→程式檢查並執行函式→把結果交回模型→模型搜尋官方網頁→人工核對來源**。
-        和前幾週的關係：第6／8週學過JSON Schema，第7週做過表單與狀態，第11週搜尋自己準備的文件，第12週回看原圖找證據；本週改查公開的官方網頁。
+        第12週我們讓模型看圖回答，再回看原圖找證據；本週換成讓模型上網查官方文件，再打開原網頁找證據。
         <font color="#C62828"><b>搜尋自己的文件不等於搜尋網路；模型提出function_call，也不代表函式已經執行。</b></font>
         安裝套件、讀取Colab金鑰與所有付費請求預設都關閉。課程模型沿用gpt-5.4-mini；帳號能否使用搜尋、搜尋品質如何，需在課前實測。
     ''')
@@ -380,17 +382,17 @@ def cells_for(teacher):
         - 把一個任務寫成有輸入、輸出、限制與錯誤處理的Skill-like模組（A）。
         - 打開搜尋來源，核對答案、版本與日期（B）。
 
-        | 核心時間 | 活動與產出 |
-        |---|---|
-        | 15分 | 方法比較與本週邊界 |
-        | 20分 | Tool Calling來回流程、Schema、Skill對照與離線範例 |
-        | 25分 | A：搜尋規格模組與自我檢查 |
-        | 20分 | 程式檢查提案、離線走一次來回、第一階段示範 |
-        | 25分 | 來源檢查與第二階段搜尋示範 |
-        | 30分 | A移入App、B來源與日期查核 |
-        | 15分 | 錯誤修正、作業與第14週銜接 |
+        | 核心時間 | 活動與產出 | 類型 |
+        |---|---|---|
+        | 15分 | 方法比較與本週邊界 | 講解 |
+        | 20分 | Tool Calling來回流程、Schema、Skill對照與離線範例 | 講解，0次API |
+        | 25分 | A：搜尋規格模組與自我檢查 | 必做 |
+        | 20分 | 程式檢查提案、離線走一次來回、第一階段示範 | 教師示範 |
+        | 25分 | 來源檢查與第二階段搜尋示範 | 教師示範 |
+        | 30分 | A移入App、B來源與日期查核 | 必做 |
+        | 15分 | 錯誤修正、作業與第14週銜接 | 討論 |
 
-        另留休息10分鐘與排障20分鐘。程式練習只有A；B是來源查核紀錄。第14週才讓模型在有限次數內自己選工具。
+        另留休息10分鐘與排障20分鐘。程式練習只有A；B是來源查核紀錄。第16節「直接搜尋」是選讀，不占核心時間。第14週才讓模型在有限次數內自己選工具。
     ''')
     md("methods", '''
         ## 2. 先比較：讓App「上網查資料」有哪些做法
@@ -410,13 +412,13 @@ def cells_for(teacher):
         ## 3. 環境與付費開關
 
         本機沿用Python3.14與自己的虛擬環境，安裝方式見App的[README](week13_web_tools_revised/README.md)；Colab只跑Notebook，不啟動Streamlit。
-        下面兩格的INSTALL_PACKAGES與LOAD_COLAB_KEY預設False，直接全部執行也不會安裝套件或讀金鑰。
-        只有呼叫API的格子才會讀取.env或環境變數中的金鑰；金鑰不要寫進Notebook。
-        **程式格開頭的註解：**「先備」是要先執行的格子（包含間接需要的）；「用到前面格子定義的變數／函式」列出這格直接用到的名稱與出處，例如`build_search_task ← 第8節A格`；「模組：」那一行是前面格子匯入的套件。出現NameError時，先回去執行那一格。
+        下面兩格：安裝格的INSTALL_PACKAGES預設False，不會安裝套件；金鑰設定格讀App資料夾的.env，在Colab則把LOAD_COLAB_KEY改成True改讀Secrets。
+        金鑰設定格只把金鑰放進變數api_key，不會印出來；後面三個API格都用它，沒有金鑰就在付費前停止。金鑰不要寫進Notebook。
+        **程式格開頭的註解：**第一行是「用途；先備；幾次API」。「先備」是這格直接需要的格子，那些格子自己的先備也要先跑過；「用到前面格子定義的變數／函式」列出這格直接用到的名稱與出處，例如`build_search_task ← 第8節A格`；「模組：」那一行是前面格子匯入的套件。出現NameError時，先回去執行那一格。
         <font color="#1565C0">費用提示：</font>網路搜尋除了token，另有工具費。本課不寫固定價格，請依[官方計價](https://developers.openai.com/api/docs/pricing)與實際usage核對。
     ''')
     code("install", block('''
-        # 先備：無；預設不安裝。缺套件時才改成True。
+        # 用途：安裝本週套件（預設不安裝，缺套件時才改成True）；先備：無；0次API。
         INSTALL_PACKAGES = False
         if INSTALL_PACKAGES:
             import subprocess
@@ -426,30 +428,46 @@ def cells_for(teacher):
         else:
             print("預設不安裝；缺套件請參考README")
     '''))
-    code("colab", block('''
-        # 先備：無；只在Colab且要呼叫API時改成True，金鑰不會顯示。
-        LOAD_COLAB_KEY = False
+    code("api-setup", block('''
+        # 用途：讀金鑰（本機.env或Colab Secrets），不印出金鑰；先備：無；0次API。
+        import os
+
+        from dotenv import load_dotenv
+
+        LOAD_COLAB_KEY = False   # 只在Colab且要呼叫API時改成True
         if LOAD_COLAB_KEY:
-            import os
             from google.colab import userdata
             os.environ["OPENAI_API_KEY"] = userdata.get("OPENAI_API_KEY")
-            print("已讀入本次runtime，未顯示金鑰")
+
+        # 本機：先讀App資料夾的.env（與App共用），再找目前資料夾往上的.env
+        load_dotenv("week13_web_tools_revised/.env")
+        load_dotenv()
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        if api_key in ("", "your_api_key_here"):
+            api_key = ""
+            print("尚未設定OPENAI_API_KEY：API格會在付費前停止")
         else:
-            print("預設不讀Colab Secrets")
+            print("已讀到OPENAI_API_KEY（不顯示內容）")
     '''))
     md("flow", '''
         ## 4. Tool Calling的一次來回
 
-        Tool Calling不是模型自己去執行程式，而是「模型提出要求，程式決定要不要執行」。本週一次完整提交的順序如下：
+        模型不會自己執行我們寫的Python函式。它只能回一張「請幫我執行某個函式」的請求單，由程式檢查後執行，再把結果交回模型。
+        所以本週問一個問題，要呼叫兩次API：第1次讓模型開請求單，第2次把函式結果交回去，讓模型搜尋並回答。
 
-        ```text
-        ① 程式→模型（第1次Responses）：使用者問題＋可用工具prepare_search的規格
-        ② 模型→程式：function_call（name、arguments、call_id），只是「提出要求」
-        ③ 程式：檢查提案，通過後才執行本機函式build_search_task（A）
-        ④ 程式→模型（第2次Responses）：原輸入＋第一次的完整輸出＋function_call_output（同一個call_id）
-        ⑤ 模型：使用內建web_search，在官方網域內搜尋並回答
-        ⑥ 程式檢查搜尋紀錄與引用；人打開原文核對（B）
-        ```
+        以「Streamlit Community Cloud部署時requirements.txt應放哪裡？」、範圍選Streamlit為例：
+
+        | 步驟 | 誰→誰 | 做什麼 | 這個例子實際的內容 | 在哪一節 |
+        |---|---|---|---|---|
+        | ① | 程式→模型 | **第1次API**：送出問題，並告訴模型「有一個工具prepare_search可以用」 | 問題、範圍Streamlit、prepare_search的說明 | 第11節 |
+        | ② | 模型→程式 | 模型先不回答，而是回一張請求單，叫做function_call | 要呼叫prepare_search；參數是關鍵字「requirements.txt Community Cloud dependencies」與範圍Streamlit；請求單編號call_id | 第7、11節 |
+        | ③ | 程式 | 檢查請求單，通過才執行本機函式A，得到搜尋規格 | 關鍵字不變，只准搜尋docs.streamlit.io | 第8～10節 |
+        | ④ | 程式→模型 | **第2次API**：把①的問題、②的請求單和③的結果一起送回；結果要寫上同一個call_id，模型才知道這是哪張請求單的答覆 | 三樣東西放在同一個清單送出 | 第10、13節 |
+        | ⑤ | 模型 | 用OpenAI內建的web_search，只在允許的網域搜尋，寫出附來源的答案 | 回答requirements.txt放哪裡，附docs.streamlit.io的網址 | 第13節 |
+        | ⑥ | 程式＋人 | 程式檢查真的有搜尋、來源都在允許的網域；人打開來源核對內容（B） | 點開網址，確認內容與日期 | 第12、14節 |
+
+        為什麼④要把①和②再送一次？因為本週設定store=False，OpenAI不保留第1次的對話；第2次呼叫時，模型只看得到這次送去的內容。
+        真實的②除了請求單，可能還有模型的推理紀錄（reasoning），④要整份原樣送回，第10節會再說明。
 
         | 角色 | 負責 | 不負責 |
         |---|---|---|
@@ -469,7 +487,7 @@ def cells_for(teacher):
         strict=True讓模型照Schema格式產生參數，但它不會替你執行函式，也不保證關鍵字合理；長度、網址等規則仍由本機A檢查。
         本週用tool_choice強制模型一定呼叫prepare_search，且一次只呼叫一個，方便專心看清楚來回流程；讓模型自己決定要不要用工具、用哪個，是第14週的內容。
     ''')
-    code("policy", "# 先備：無；0次API。這格只定義資料：範圍對照、給模型的指示與工具規格。\n"
+    code("policy", "# 用途：只定義資料：範圍對照、給模型的指示與工具規格；先備：無；0次API。\n"
                    "# Skill-like模組的完整規格見week13_web_tools_revised/search_skill_spec.md。\n\n" + POLICY)
     md("skill-map", '''
         ## 6. 把上學期的Skill轉成Python模組
@@ -499,7 +517,7 @@ def cells_for(teacher):
         <font color="#2E7D32">預期觀察：</font>arguments的型別顯示str；解析後得到含search_query與scope的dict。
     ''')
     code("sample-call", block(f'''
-        # 先備：無；0次API。手寫範例，模仿模型回傳的function_call（真實回應是SDK物件，欄位相同）。
+        # 用途：看手寫的function_call，模仿模型的回傳（真實回應是SDK物件，欄位相同）；先備：無；0次API。
         import json
 
         sample_call = {{
@@ -533,9 +551,10 @@ def cells_for(teacher):
         完成後執行下一格自我檢查；App的student/app.py也放同一個A。
         <font color="#2E7D32">預期觀察：</font>完成A時印出「A自我檢查通過」與搜尋規格；未完成時只顯示TODO提示。
     ''')
-    code("a", A_TEACHER if teacher else A_STUDENT)
+    code("a", "# 用途：練習A（App使用同一個函式）；先備：無；0次API。\n\n\n"
+         + (A_TEACHER if teacher else A_STUDENT))
     code("a-check", block('''
-        # 先備：A；0次API。自我檢查：正確輸入、兩種範圍、三種不合格輸入。
+        # 用途：A自我檢查：正確輸入、兩種範圍、三種不合格輸入；先備：A；0次API。
         a_checked = False
         try:
             task_preview = build_search_task("  requirements.txt dependencies  ", "Streamlit")
@@ -560,15 +579,16 @@ def cells_for(teacher):
     md("call-reader-intro", '''
         ## 9. 程式如何檢查模型的提案
 
-        真實回應的function_call放在response.output裡。read_function_call完整提供，和第12週的read_answer一樣，先看拒答與完成狀態，再看內容：
-        1. 有拒答或回應未完成，就不執行任何函式。
-        2. 只接受一個名稱是prepare_search、有call_id的呼叫；其他名稱一律不執行。
-        3. arguments用json.loads解析；欄位必須剛好是search_query與scope。
+        真實回應的function_call放在response.output裡。read_function_call完整提供，和第12週的read_answer一樣，先看回應有沒有完成，再看內容：
+        1. 回應未完成，就不執行任何函式。
+        2. 只接受一個名稱是prepare_search的呼叫；模型拒答或提出其他名稱，一律不執行。
+        3. arguments用json.loads轉成dict；strict=True已經保證欄位照Schema，不必再逐欄檢查。
         4. scope必須和使用者選的相同，模型不能自行換範圍。
 
         通過後才把參數交給A。<font color="#C62828"><b>不要用eval執行模型給的字串，也不讓模型任意執行Python、讀檔或下載網址。</b></font>
     ''')
-    code("call-reader", "# 先備：無；0次API。完整提供，第一階段API格與App都使用。\nimport json\n\n\n" + READ_CALL)
+    code("call-reader", "# 用途：完整提供的提案檢查函式，第一階段API格與App都使用；先備：無；0次API。\n"
+                        "import json\n\n\n" + READ_CALL)
     md("roundtrip-intro", '''
         ## 10. 離線走一次：執行函式並準備第二次請求
 
@@ -580,7 +600,7 @@ def cells_for(teacher):
         <font color="#2E7D32">預期觀察：</font>印出3筆資料，最後一筆的call_id和function_call相同。學生未完成A時只顯示TODO提示。
     ''')
     code("roundtrip", block(f'''
-        # 先備：A；0次API。手寫提案＋真正執行A，組出第二次請求的input。
+        # 用途：手寫提案＋真正執行A，組出第二次請求的input；先備：A；0次API。
         import json
 
         demo_input = [{{"role": "user", "content": json.dumps(
@@ -607,22 +627,21 @@ def cells_for(teacher):
     md("first-intro", '''
         ## 11. 第一階段：請模型提出函式呼叫
 
-        先備：policy、A、call-reader。RUN_TOOL_STEP預設False；改成True且問題、A、金鑰都合格時，最多1次Responses，失敗不自動重試。
+        先執行第5節規格資料格、第8節A格、第9節提案檢查函式格與第3節金鑰設定格。RUN_TOOL_STEP預設False；改成True且A完成、有金鑰時，最多1次Responses，失敗不自動重試。
         這一步只拿到模型的「呼叫提案」，並由程式執行A；**還沒有搜尋任何網頁**。
-        這格一開始先把first、call、task設為None，失敗時不會留下上一次的結果。
+        最後一步和第10節離線格一樣組出第二次請求的input，存成followup交給第13節；差別只在第一次的輸出換成真實回應，可能多了reasoning項目，要整份原樣帶回。
+        這格一開始先把followup、task設為None，失敗時不會留下上一次的結果。
 
-        <font color="#2E7D32">預期觀察：</font>印出模型改寫的search_query、call_id與A的結果。關鍵字每次可能不同，只要通過A的檢查即可。
+        <font color="#2E7D32">預期觀察：</font>印出模型改寫的search_query、call_id、A的結果與followup的筆數。關鍵字每次可能不同，只要通過A的檢查即可。
     ''')
     code("first", block('''
-        # 先備：policy、A、call-reader；請求：開啟後最多1次Responses，失敗不重試。
+        # 用途：第一階段，模型提出呼叫→程式執行A→組好第二次input；先備：policy、A、call-reader、api-setup；開啟後最多1次API，失敗不重試。
         import json
-        import os
 
-        from dotenv import load_dotenv
         from openai import OpenAI
 
         RUN_TOOL_STEP = False   # 改成True才會真的呼叫API
-        first, call, task, tool_error = None, None, None, None
+        followup, task = None, None   # 這格的結果：第二次請求的input、A的搜尋規格
         topic = "Streamlit Community Cloud部署時requirements.txt應放哪裡？"
         scope = "Streamlit"
         model = "gpt-5.4-mini"
@@ -631,18 +650,13 @@ def cells_for(teacher):
 
         if RUN_TOOL_STEP:
             try:
-                # 1. 付費前先檢查：問題長度、A是否完成、金鑰是否設定
-                if not 1 <= len(topic.strip()) <= 300:
-                    raise ValueError("問題須為1至300字元")
+                # 1. 付費前先檢查：A是否完成、金鑰是否設定
     ''') + shift(A_PROBE, 8) + shift(block('''
-        load_dotenv("week13_web_tools_revised/.env")   # 先讀App資料夾的.env（與App共用）
-        load_dotenv()                                   # 再找目前資料夾往上的.env
-        key = os.getenv("OPENAI_API_KEY", "").strip()
-        if not key or key == "your_api_key_here":
-            raise ValueError("請先設定OPENAI_API_KEY")
+        if not api_key:
+            raise ValueError("請先設定OPENAI_API_KEY，再執行第3節金鑰設定格")
 
         # 2. 第一次Responses：只提供prepare_search，請模型提出呼叫
-        with OpenAI(api_key=key, max_retries=0, timeout=60.0) as client:
+        with OpenAI(api_key=api_key, max_retries=0, timeout=60.0) as client:
     '''), 8) + shift(FIRST_SEND, 12) + "\n" + shift(block('''
         # 3. 程式檢查提案，通過後才執行A
         call, arguments = read_function_call(first, scope)
@@ -650,14 +664,17 @@ def cells_for(teacher):
         print("模型提出：", call.name, arguments)
         print("call_id：", call.call_id)
         print("程式執行A的結果：", task)
+
+        # 4. 和第10節一樣：第二次input＝原輸入＋第一次的完整輸出＋同call_id的函式結果
+    '''), 8) + shift(FOLLOWUP, 8) + shift(block('''
+        print("第二次input共", len(followup), "筆，交給第13節")
     '''), 8) + frag('''
             except Exception as exc:
-                first, call, task = None, None, None
-                tool_error = f"{type(exc).__name__}：{exc}"
-                print("第一階段失敗，不沿用舊結果：", tool_error)
+                followup, task = None, None
+                print("第一階段失敗，不沿用舊結果：", f"{type(exc).__name__}：{exc}")
         else:
             print("RUN_TOOL_STEP=False：0次API，尚未請模型提出函式呼叫")
-    '''), ("policy", "a", "call-reader"))
+    '''), ("policy", "a", "call-reader", "api-setup"))
     md("search-intro", '''
         ## 12. 第二階段前：先看程式怎麼檢查搜尋結果
 
@@ -672,37 +689,35 @@ def cells_for(teacher):
         查閱來源和引用的筆數不一定相同。判斷「是不是同一頁」時，忽略網址的#錨點與?後面的追蹤參數。
         以下函式完整提供，先抓住「搜尋紀錄→來源→引用→答案」的順序即可，不要求重寫。
     ''')
-    code("url", "# 先備：無；0次API。完整提供：檢查網址網域、判斷兩個網址是不是同一頁。\n"
+    code("url", "# 用途：完整提供，檢查網址網域、判斷兩個網址是不是同一頁；先備：無；0次API。\n"
                 "from urllib.parse import urlsplit\n\n\n" + SAFE_URL)
-    code("reader", "# 先備：url；0次API。完整提供，第二階段API格、選讀與App都使用。\n\n\n" + READ_SEARCH, ("url",))
+    code("reader", "# 用途：完整提供的搜尋結果檢查函式，第二階段API格、選讀與App都使用；先備：url；0次API。\n\n\n"
+         + READ_SEARCH, ("url",))
     md("second-intro", '''
         ## 13. 第二階段：回傳函式結果，讓模型搜尋
 
-        先備：第11節成功（first、call、task都有值）、url、reader。RUN_WEB_STEP預設False；開啟後最多再1次Responses＋1次內建搜尋工具呼叫。
-        第二次請求的input和第10節離線範例相同：原輸入＋第一次的完整輸出＋function_call_output。差別在第一次的輸出是真實回應，可能含reasoning項目，要整份原樣帶回。
+        先備：第11節要成功（followup有值），並執行第12節兩個函式格。RUN_WEB_STEP預設False；開啟後最多再1次Responses＋1次內建搜尋工具呼叫。
+        這格只接第11節的兩個結果：followup直接當作input送出，task的allowed_domains用來限制網域。
         這次tools換成web_search，並用A的allowed_domains限制只搜尋官方網域。
         max_tool_calls=1代表最多呼叫1次搜尋工具；但這1次裡可能查好幾個關鍵字、看好幾頁，所以費用不一定固定。
 
         <font color="#2E7D32">預期觀察：</font>印出答案、引用來源與實際搜尋字詞。比較實際搜尋字詞和第一階段的search_query是否相近。
     ''')
     code("second", block('''
-        # 先備：第一階段成功、url、reader；請求：開啟後最多1次Responses＋1次搜尋工具。
+        # 用途：第二階段，送回函式結果讓模型用web_search搜尋；先備：first、reader；開啟後最多1次API＋1次搜尋工具。
+        from openai import OpenAI
+
         RUN_WEB_STEP = False   # 改成True才會真的呼叫API
-        search_result, search_error = None, None
+        search_result = None
         if RUN_WEB_STEP:
             try:
-                if first is None or call is None or task is None:
+                if followup is None:
                     raise ValueError("請先成功完成本次第一階段，不能沿用舊提案")
-                load_dotenv("week13_web_tools_revised/.env")   # 先讀App資料夾的.env（與App共用）
-                load_dotenv()                                   # 再找目前資料夾往上的.env
-                key = os.getenv("OPENAI_API_KEY", "").strip()
 
-                # 1. 第二次input＝原輸入＋第一次完整輸出＋同call_id的函式結果
-    ''') + shift(FOLLOWUP, 8) + "\n" + shift(block('''
-        # 2. 這次改用內建web_search，並用A的allowed_domains限制網域
-        with OpenAI(api_key=key, max_retries=0, timeout=60.0) as client:
-    '''), 8) + shift(WEB_SEND, 12) + "\n" + shift(block('''
-        # 3. 檢查搜尋紀錄、來源與引用，通過才保存
+                # 1. input直接用第11節組好的followup；tools換成web_search
+                with OpenAI(api_key=api_key, max_retries=0, timeout=60.0) as client:
+    ''') + shift(WEB_SEND, 12) + "\n" + shift(block('''
+        # 2. 檢查搜尋紀錄、來源與引用，通過才保存
         search_result = read_search_result(response, task["allowed_domains"])
         print(search_result["answer"])
         for number, source in enumerate(search_result["citations"], 1):
@@ -711,11 +726,10 @@ def cells_for(teacher):
     '''), 8) + frag('''
             except Exception as exc:
                 search_result = None
-                search_error = f"{type(exc).__name__}：{exc}"
-                print("本次沒有可保存結果：", search_error)
+                print("本次沒有可保存結果：", f"{type(exc).__name__}：{exc}")
         else:
             print("RUN_WEB_STEP=False：0次新增API，尚未搜尋網路")
-    '''), ("policy", "a", "call-reader", "first", "url", "reader"))
+    '''), ("first", "reader"))
     teacher_b = '''
 
         <font color="#6A1B9A">教師判讀標準：</font>
@@ -742,40 +756,40 @@ def cells_for(teacher):
         ## 15. 放進同一個App
 
         依week13_web_tools_revised的README啟動student/app.py，把Notebook完成的A貼到App的同名函式即可；教師版完整，不依賴學生完成。
-        - **API未啟用（預設）**：你扮演模型，在「離線練習」欄自己填search_query，App用A顯示搜尋規格。0次API。
-        - **API啟用**：一次提交自動跑完固定兩階段，最多2次Responses＋1次搜尋工具，不是自由循環的Agent。第一階段失敗只用1次，第二階段失敗共2次。
-        - 缺金鑰、A未完成、問題空白或超過300字元，都會在送出前停止，0次API。
-        - 切換範圍、切換API、按清除或新提交失敗，都會清掉舊結果；表單改字後要再按提交才會請求；一般rerun與下載不會重新呼叫API。
-        - 下載紀錄包含問題、範圍、模型提出的參數、A的結果、引用、實際搜尋字詞、查詢UTC時間與usage，不含金鑰。publication_date保留null，由B人工填網頁日期。
+        先不勾選API：你扮演模型，在「離線練習」欄自己填search_query，App會用A顯示搜尋規格，0次API。
+        勾選API後，一次提交會自動跑完第11、13節的固定兩階段，最多2次Responses＋1次搜尋工具；缺金鑰或A沒完成，會在付費前停下。
+        成功後可以下載查核紀錄，裡面沒有金鑰；網頁日期不在紀錄裡，要靠B打開原頁填寫。狀態怎麼清除、何時會重新請求，見README。
     ''')
     md("download-check", '''
         ### 15-1 下載後重新讀回與回查
 
         API啟用並成功後按「下載本筆查核紀錄」，把web_search_record.json放到Notebook所在的資料夾（Colab：拖進左側「檔案」窗格），再執行下一格。沒有檔案時只會提示，不用示意檔假裝驗證過。
         下一格沿著來回順序檢查：模型提出的scope等於你選的範圍、A的query就是模型提出的search_query、每個引用都在指定官方網域，而且是本次真的查閱過的頁面。
-        通過只代表「這筆紀錄前後接得起來」；引用是否支持答案、網頁日期是什麼，仍要點開原文寫進B表。第二筆下載檔名可能變成web_search_record (1).json，改下一格的path再執行。
+        通過只代表「這筆紀錄前後接得起來」；引用是否支持答案、網頁日期是什麼，仍要點開原文寫進B表。第二筆下載檔名可能變成web_search_record (1).json，改下一格的record_path再執行。
     ''')
     code("download-run", block('''
-        # 先備：web_search_record.json在Notebook所在的資料夾；0次API。驗證自己從App下載的查核紀錄。
+        # 用途：驗證自己從App下載的查核紀錄；先備：web_search_record.json在Notebook所在的資料夾；0次API。
         import json
         from pathlib import Path
         from urllib.parse import urlsplit
 
         web_record = None
-        path = Path("web_search_record.json")
-        if path.exists():
-            web_record = json.loads(path.read_text(encoding="utf-8"))
-            arguments, task = web_record["function_call"]["arguments"], web_record["task"]
+        record_path = Path("web_search_record.json")   # 第二份下載可能叫web_search_record (1).json
+        if record_path.exists():
+            web_record = json.loads(record_path.read_text(encoding="utf-8"))
+            # 用record_開頭的名稱，不蓋掉第11節的arguments、task
+            record_arguments, record_task = web_record["function_call"]["arguments"], web_record["task"]
             print("問題：", web_record["question"], "｜範圍：", web_record["scope"], "｜模型：", web_record["model"])
-            print("模型提出：", arguments, "→ A的結果：", task)
-            assert arguments["scope"] == web_record["scope"], "模型提出的範圍和你選的不同"
-            assert task["query"] == arguments["search_query"].strip(), "A的query不是模型提出的search_query"
+            print("模型提出：", record_arguments, "→ A的結果：", record_task)
+            assert record_arguments["scope"] == web_record["scope"], "模型提出的範圍和你選的不同"
+            assert record_task["query"] == record_arguments["search_query"].strip(), "A的query不是模型提出的search_query"
             consulted = {(urlsplit(url).hostname or "").lower() + urlsplit(url).path.rstrip("/")
                          for url in web_record["consulted_urls"]}
             for number, source in enumerate(web_record["citations"], 1):
                 part = urlsplit(source["url"])
                 host = (part.hostname or "").lower()
-                assert any(host == d or host.endswith("." + d) for d in task["allowed_domains"]), f"來源{number}不在指定官方網域"
+                assert any(host == d or host.endswith("." + d) for d in record_task["allowed_domains"]), \
+                    f"來源{number}不在指定官方網域"
                 assert host + part.path.rstrip("/") in consulted, f"來源{number}不是本次查閱過的頁面"
                 print(f"來源{number}：{source['title']}｜{source['url']}")
             print("查詢UTC時間：", web_record["queried_at_utc"], "（不是網頁日期；請點開來源，在B記錄網頁日期）")
@@ -791,24 +805,18 @@ def cells_for(teacher):
         RUN_DIRECT_SEARCH預設False；開啟後另外最多1次Responses＋1次搜尋工具，請另外記次數。
     ''')
     code("direct-code", block('''
-        # 先備：policy、url、reader；請求：開啟後最多1次Responses＋1次搜尋工具，不需要A。
-        import os
-
-        from dotenv import load_dotenv
+        # 用途：選讀，不經函式呼叫直接搜尋；先備：policy、api-setup、reader；開啟後最多1次API＋1次搜尋工具，不需要A。
         from openai import OpenAI
 
         RUN_DIRECT_SEARCH = False   # 改成True才會真的呼叫API
-        direct_result, direct_error = None, None
+        direct_result = None
         if RUN_DIRECT_SEARCH:
             try:
                 question = "Streamlit Community Cloud部署時requirements.txt應放哪裡？"
                 domains = SCOPES["Streamlit"]   # 沒有函式呼叫：網域直接由程式決定
-                load_dotenv("week13_web_tools_revised/.env")   # 先讀App資料夾的.env（與App共用）
-                load_dotenv()                                   # 再找目前資料夾往上的.env
-                key = os.getenv("OPENAI_API_KEY", "").strip()
-                if not key or key == "your_api_key_here":
-                    raise ValueError("請先設定OPENAI_API_KEY")
-                with OpenAI(api_key=key, max_retries=0, timeout=60.0) as client:
+                if not api_key:
+                    raise ValueError("請先設定OPENAI_API_KEY，再執行第3節金鑰設定格")
+                with OpenAI(api_key=api_key, max_retries=0, timeout=60.0) as client:
                     response = client.responses.create(
                         model="gpt-5.4-mini",
                         instructions=INSTRUCTIONS,
@@ -824,11 +832,11 @@ def cells_for(teacher):
                 print(direct_result["answer"])
                 print("引用：", [source["url"] for source in direct_result["citations"]])
             except Exception as exc:
-                direct_error = f"{type(exc).__name__}：{exc}"
-                print("本次沒有可保存結果：", direct_error)
+                direct_result = None
+                print("本次沒有可保存結果：", f"{type(exc).__name__}：{exc}")
         else:
             print("選讀未啟用：0次API")
-    '''), ("policy", "url", "reader"))
+    '''), ("policy", "api-setup", "reader"))
     md("homework", '''
         ## 17. 課後作業與驗收
 
@@ -862,7 +870,7 @@ def cells_for(teacher):
         第14週會沿用本週的工具，讓模型在有限次數內自己選工具、觀察結果並決定何時停止；本週固定兩階段，不寫無上限的while迴圈。
         官方文件：[Function calling](https://developers.openai.com/api/docs/guides/function-calling)、[Web search](https://developers.openai.com/api/docs/guides/tools-web-search)、[模型頁](https://developers.openai.com/api/docs/models/gpt-5.4-mini)。
     ''')
-    return annotate_dependencies(cells, PREFIX, CELL_NOUNS, TAG_ALIASES)
+    return annotate_dependencies(cells, PREFIX, CELL_NOUNS, TAG_ALIASES, direct_prereq=True)
 
 
 IMPORTS = block('''

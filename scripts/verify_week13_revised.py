@@ -34,6 +34,7 @@ TOPIC = "Streamlit的requirements.txt應放哪裡？"
 QUERY = "requirements.txt dependencies"
 URL = "https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/app-dependencies"
 BOOK_GLOB = "*課堂簡化版_修訂版_{}.ipynb"
+KEYS = []
 # 測試期間不得讀到使用者真實金鑰。
 for name in [k for k in os.environ if k.startswith("OPENAI_")]:
     del os.environ[name]
@@ -76,17 +77,20 @@ def check_books():
                 continue
             ast.parse(source)
             assert c["outputs"] == [] and c["execution_count"] is None
-            # 每個程式格第一行都要讓學生看得到先備
-            assert source.startswith("# 先備：") or source.startswith("def build_search_task"), c["id"]
-            with redirect_stdout(StringIO()):
-                exec(source, namespace)
-            fresh = {}
-            for dep in c["metadata"]["teaching"]["requires"]:
+            # 每個程式格第一行：用途；先備；幾次API
+            first_line = source.splitlines()[0]
+            assert re.match(r"# 用途：.+；先備：.+；.*API", first_line), (c["id"], first_line)
+            with patch.object(dotenv, "load_dotenv"):   # 不讀使用者真實.env
                 with redirect_stdout(StringIO()):
-                    exec("".join(tags[dep]["source"]), fresh)
-            with redirect_stdout(StringIO()):
-                exec(source, fresh)
-        assert namespace["first"] is namespace["search_result"] is namespace["direct_result"] is None
+                    exec(source, namespace)
+                fresh = {}
+                for dep in c["metadata"]["teaching"]["requires"]:
+                    with redirect_stdout(StringIO()):
+                        exec("".join(tags[dep]["source"]), fresh)
+                with redirect_stdout(StringIO()):
+                    exec(source, fresh)
+        assert namespace["api_key"] == ""
+        assert namespace["followup"] is namespace["search_result"] is namespace["direct_result"] is None
         assert namespace["web_record"] is None   # 沒有下載檔時只提示
         assert namespace["a_checked"] == (ending == "教師版")
         assert (namespace["demo_followup"] is not None) == (ending == "教師版")
@@ -145,14 +149,12 @@ def set_args(body, value):
 
 def bad_proposals():
     cases = []
+    """strict=True已保證arguments欄位照Schema，所以不再測多欄位／少欄位；保留教學重點的檢查。"""
     for status in ("incomplete", "failed", None):
         body = first_body(); body["status"] = status; cases.append(body)
     body = first_body(); body["output"][1]["name"] = "delete_files"; cases.append(body)
-    body = first_body(); body["output"][1]["call_id"] = ""; cases.append(body)
-    for value in ("not JSON", "[]",
+    for value in ("not JSON",                                               # json.loads丟出ValueError子類別
                   {"search_query": QUERY, "scope": "Python"},              # 模型換範圍
-                  {"search_query": QUERY, "scope": "Streamlit", "extra": 1},
-                  {"search_query": QUERY},
                   {"search_query": "https://docs.streamlit.io", "scope": "Streamlit"},
                   {"search_query": "a" * 81, "scope": "Streamlit"},
                   {"search_query": "  ", "scope": "Streamlit"},
@@ -160,8 +162,9 @@ def bad_proposals():
         cases.append(set_args(first_body(), value))
     body = first_body(); body["output"].append(copy.deepcopy(body["output"][1])); cases.append(body)
     body = first_body(); body["output"] = []; cases.append(body)
-    body = first_body(); body["output"].append({"id": "refusal", "type": "message", "role": "assistant",
-                                              "status": "completed", "content": [{"type": "refusal", "refusal": "mock"}]}); cases.append(body)
+    body = first_body(); body["output"] = [{"id": "refusal", "type": "message", "role": "assistant",   # 拒答：沒有呼叫
+                                            "status": "completed", "content": [{"type": "refusal", "refusal": "mock"}]}]
+    cases.append(body)
     return cases
 
 
@@ -172,7 +175,7 @@ def bad_searches():
     body = search_body(); body["output"][0]["status"] = "failed"; cases.append(body)
     body = search_body(); body["output"] = body["output"][1:]; cases.append(body)
     for url in ("https://docs.streamlit.io.evil.example/page", "javascript:alert(1)",
-                "https://user:pass@docs.streamlit.io/page", "https://docs.python.org/3/"):
+                "https://docs.python.org/3/"):
         body = search_body(); body["output"][0]["action"]["sources"][0]["url"] = url; cases.append(body)
     body = search_body(); body["output"][0]["action"]["sources"] = []; cases.append(body)
     body = search_body(); body["output"][1]["content"][0]["annotations"] = []; cases.append(body)
@@ -205,6 +208,8 @@ def check_local_and_http():
         rejects(lambda: build(query, scope))
     rejects(lambda: functions(False)["build_search_task"](QUERY, "Streamlit"), NotImplementedError)
     assert ns["allowed_url"]("https://sub.docs.streamlit.io/a", ["docs.streamlit.io"])
+    assert not ns["allowed_url"]("https://docs.streamlit.io.evil.example/a", ["docs.streamlit.io"])
+    assert len(bad_proposals()) == 13 and len(bad_searches()) == 13
     assert ns["page_of"](URL + "/?utm_source=openai#x") == ns["page_of"](URL)
     calls = []
     state = {"first": first_body(), "second": search_body(), "failure": None}
@@ -222,6 +227,7 @@ def check_local_and_http():
 
     def factory(**kwargs):
         assert kwargs["max_retries"] == 0 and kwargs["timeout"] == 60.0
+        KEYS.append(kwargs["api_key"])   # 金鑰來源測試用：記下實際交給SDK的金鑰（假值）
         return REAL_OPENAI(**kwargs, base_url="https://offline.invalid/v1",
                            http_client=httpx.Client(transport=httpx.MockTransport(handler)))
 
@@ -275,35 +281,57 @@ def check_live_branches_offline(state, calls, factory):
     book = json.loads(next(WEEK.glob(BOOK_GLOB.format("教師版"))).read_text(encoding="utf-8"))
     code = {c["id"].removeprefix(PREFIX): "".join(c["source"])
             for c in book["cells"] if c["cell_type"] == "code"}
-    with patch.dict(os.environ, {"OPENAI_API_KEY": "offline-test-placeholder"}), \
+    def run(tag, flag, ns):
+        out = StringIO()
+        with redirect_stdout(out):
+            exec(code[tag].replace(f"{flag} = False", f"{flag} = True"), ns)
+        return out.getvalue()
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}
+    env["OPENAI_API_KEY"] = "offline-test-placeholder"
+    with patch.dict(os.environ, env, clear=True), \
             patch.object(openai, "OpenAI", factory), patch.object(dotenv, "load_dotenv"), \
             redirect_stdout(StringIO()):
         ns = {}
-        for tag in ("policy", "a", "call-reader", "url", "reader"):
+        for tag in ("api-setup", "policy", "a", "call-reader", "url", "reader"):
             exec(code[tag], ns)
+        assert ns["api_key"] == "offline-test-placeholder"
         state["first"], state["second"] = first_body(), search_body()
         calls.clear()
-        exec(code["first"].replace("RUN_TOOL_STEP = False", "RUN_TOOL_STEP = True"), ns)
-        exec(code["second"].replace("RUN_WEB_STEP = False", "RUN_WEB_STEP = True"), ns)
-        assert len(calls) == 2 and ns["first"] is not None and ns["search_result"] is not None
+        run("first", "RUN_TOOL_STEP", ns)
+        # 第一階段組好的followup和App送出的第二次input一樣：user→reasoning→function_call→function_call_output
+        def kind(item):   # dict（程式組的）或SDK物件（第一次的輸出）
+            return item.get("role", item.get("type")) if isinstance(item, dict) else item.type
+        assert [kind(item) for item in ns["followup"]] == \
+            ["user", "reasoning", "function_call", "function_call_output"]
+        run("second", "RUN_WEB_STEP", ns)
+        assert len(calls) == 2 and ns["search_result"] is not None
         assert ns["task"] == {"query": QUERY, "allowed_domains": ["docs.streamlit.io"]}
         state["first"] = bad_proposals()[0]
         calls.clear()
-        exec(code["first"].replace("RUN_TOOL_STEP = False", "RUN_TOOL_STEP = True"), ns)
-        exec(code["second"].replace("RUN_WEB_STEP = False", "RUN_WEB_STEP = True"), ns)
-        assert len(calls) == 1 and ns["first"] is None and ns["search_result"] is None and ns["search_error"]
+        run("first", "RUN_TOOL_STEP", ns)
+        printed = run("second", "RUN_WEB_STEP", ns)
+        assert len(calls) == 1 and ns["followup"] is None and ns["task"] is None
+        assert ns["search_result"] is None and "本次沒有可保存結果" in printed
         calls.clear()
-        exec(code["direct-code"].replace("RUN_DIRECT_SEARCH = False", "RUN_DIRECT_SEARCH = True"), ns)
+        run("direct-code", "RUN_DIRECT_SEARCH", ns)
         assert len(calls) == 1 and ns["direct_result"]["citations"]
         assert calls[0]["input"].startswith("Streamlit Community Cloud") and calls[0]["max_tool_calls"] == 1
         assert calls[0]["tools"][0]["filters"]["allowed_domains"] == ["docs.streamlit.io"]
+        # 沒有金鑰：第一階段與選讀都在付費前停止
+        ns["api_key"] = ""
+        calls.clear()
+        assert "OPENAI_API_KEY" in run("first", "RUN_TOOL_STEP", ns)
+        assert "OPENAI_API_KEY" in run("direct-code", "RUN_DIRECT_SEARCH", ns)
+        assert not calls and ns["followup"] is None and ns["direct_result"] is None
+        ns["api_key"] = "offline-test-placeholder"
         # 學生版A未完成：第一階段在付費前停止
         student = json.loads(next(WEEK.glob(BOOK_GLOB.format("學生版"))).read_text(encoding="utf-8"))
         student_a = next("".join(c["source"]) for c in student["cells"] if c["id"] == PREFIX + "a")
         exec(student_a, ns)
         calls.clear()
-        exec(code["first"].replace("RUN_TOOL_STEP = False", "RUN_TOOL_STEP = True"), ns)
-        assert not calls and ns["first"] is None and "NotImplementedError" in ns["tool_error"]
+        printed = run("first", "RUN_TOOL_STEP", ns)
+        assert not calls and ns["followup"] is None and "NotImplementedError" in printed
     state["first"], state["second"] = first_body(), search_body()
     calls.clear()
     print("PASS Notebook開啟兩階段／前次成功後失敗清空／學生A未完成0次／選讀直接搜尋，各請求均為HTTP模擬")
@@ -430,6 +458,55 @@ def check_apps(state, calls, factory):
     print("PASS 雙版AppTest零請求啟動／未完成A／離線練習／缺key／成功／錯誤清舊結果／模式與清除／下載紀錄經15-1讀回與竄改被擋")
 
 
+def check_key_sources(state, calls, factory):
+    """金鑰兩種來源都要讀得到：本機.env（Notebook與App）、只有Streamlit Secrets（App）。全為假金鑰。"""
+    book = json.loads(next(WEEK.glob(BOOK_GLOB.format("學生版"))).read_text(encoding="utf-8"))
+    setup = next("".join(c["source"]) for c in book["cells"] if c["id"] == PREFIX + "api-setup")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}
+    with tempfile.TemporaryDirectory(dir=TEMP) as folder:
+        root = Path(folder)
+        (root / "week13_web_tools_revised/teacher").mkdir(parents=True)
+        (root / "week13_web_tools_revised/.env").write_text(
+            "OPENAI_API_KEY=offline-dotenv-key\nOPENAI_MODEL=offline-model\n", encoding="utf-8")
+        app_copy = root / "week13_web_tools_revised/teacher/app.py"
+        app_copy.write_text((PACKAGE / "teacher/app.py").read_text(encoding="utf-8"), encoding="utf-8")
+        old = Path.cwd()
+        os.chdir(root)
+        try:
+            # 1. Notebook：金鑰設定格讀到App資料夾的.env
+            with patch.dict(os.environ, env, clear=True):
+                ns = {}
+                with redirect_stdout(StringIO()) as out:
+                    exec(setup, ns)
+                assert ns["api_key"] == "offline-dotenv-key" and "offline-dotenv-key" not in out.getvalue()
+            # 2. App：沒有Secrets時讀App資料夾的.env
+            with patch.dict(os.environ, env, clear=True), patch.object(openai, "OpenAI", factory):
+                state["first"], state["second"] = first_body(), search_body()
+                KEYS.clear(); calls.clear()
+                at = AppTest.from_file(str(app_copy), default_timeout=15).run()
+                at.checkbox[0].check().run()
+                at.text_area[0].set_value(TOPIC)
+                at.button[1].click().run()
+                assert not at.exception and at.session_state["record"] is not None
+                assert set(KEYS) == {"offline-dotenv-key"} and len(calls) == 2
+        finally:
+            os.chdir(old)
+    # 3. App：只有Streamlit Secrets（Cloud的情況），沒有.env也沒有環境變數
+    with patch.dict(os.environ, env, clear=True), patch.object(openai, "OpenAI", factory), \
+            patch.object(dotenv, "load_dotenv"):
+        KEYS.clear(); calls.clear()
+        at = AppTest.from_file(str(PACKAGE / "teacher/app.py"), default_timeout=15)
+        at.secrets["OPENAI_API_KEY"] = "offline-secrets-key"
+        at.secrets["OPENAI_MODEL"] = "offline-model"
+        at.run()
+        at.checkbox[0].check().run()
+        at.text_area[0].set_value(TOPIC)
+        at.button[1].click().run()
+        assert not at.exception and at.session_state["record"] is not None
+        assert set(KEYS) == {"offline-secrets-key"} and len(calls) == 2
+    print("PASS 金鑰來源：Notebook與App讀App資料夾的.env、App只有Secrets時也讀得到（全為假金鑰）")
+
+
 def check_rebuild_and_links():
     paths = [*WEEK.glob("*修訂版*.ipynb"), *WEEK.glob("*修訂版*.md"), *PACKAGE.glob("*/app.py")]
     before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
@@ -455,8 +532,8 @@ def check_dependency_notes():
     total = 0
     for path in sorted(WEEK.glob("*修訂版_*.ipynb")):
         cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
-        total += check(cells, PREFIX, BUILD["CELL_NOUNS"], BUILD["TAG_ALIASES"])
-    print(f"格首標註：雙版共{total}個程式格，用到前面的變數／函式與模組都寫出出處，出處（含間接）都在先備與requires，先備使用看得懂的格名通過")
+        total += check(cells, PREFIX, BUILD["CELL_NOUNS"], BUILD["TAG_ALIASES"], direct_prereq=True)
+    print(f"格首標註：雙版共{total}個程式格，用到前面的變數／函式與模組都寫出出處，出處（含間接）都在requires，先備寫出直接需要的格名通過")
 
 
 def main():
@@ -465,6 +542,7 @@ def main():
     state, calls, factory = check_local_and_http()
     check_live_branches_offline(state, calls, factory)
     check_apps(state, calls, factory)
+    check_key_sources(state, calls, factory)
     check_rebuild_and_links()
     import importlib.metadata as md
     print("Runtime:", sys.version.split()[0], {n: md.version(n) for n in ("streamlit", "openai", "python-dotenv", "httpx")})

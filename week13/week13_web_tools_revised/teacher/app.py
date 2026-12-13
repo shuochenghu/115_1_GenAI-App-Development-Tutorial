@@ -87,28 +87,23 @@ def build_search_task(search_query, scope):
 def read_function_call(response, scope):
     """完整提供：只接受一個已完成、名稱與範圍都符合本次任務的呼叫。
 
-    回傳：(call, arguments)；不合格時丟出ValueError，程式不執行任何函式。
+    response：第一次Responses的回應物件（client.responses.create的回傳值）。
+    scope：使用者選的範圍"Python"或"Streamlit"，用來確認模型沒有換範圍。
+    回傳：(call, arguments)；call是function_call項目，arguments是解析後的dict。
+    不合格時丟出ValueError，程式不執行任何函式。
     """
-    # 1. 和第12週read_answer相同：先處理拒答，再確認回應完成
-    for item in response.output:
-        if item.type == "message" and any(c.type == "refusal" for c in item.content):
-            raise ValueError("模型拒答，不執行工具")
+    # 1. 回應要完成；未完成（例如輸出被截斷）時參數可能不完整
     if response.status != "completed":
         raise ValueError("工具提案未完成，不執行部分參數")
 
-    # 2. 只接受一個prepare_search呼叫；其他名稱一律不執行
+    # 2. 只接受一個prepare_search呼叫；拒答或其他名稱一律不執行
     calls = [item for item in response.output if item.type == "function_call"]
-    if len(calls) != 1 or calls[0].name != "prepare_search" or not calls[0].call_id:
-        raise ValueError("只接受一個prepare_search呼叫；不執行其他名稱")
+    if len(calls) != 1 or calls[0].name != "prepare_search":
+        raise ValueError("沒有收到唯一的prepare_search呼叫（可能拒答），不執行任何函式")
     call = calls[0]
 
-    # 3. arguments是JSON字串：先解析，欄位要剛好是Schema定義的兩個
-    try:
-        arguments = json.loads(call.arguments)
-    except json.JSONDecodeError:
-        raise ValueError("工具參數不是合法JSON") from None
-    if not isinstance(arguments, dict) or set(arguments) != {"search_query", "scope"}:
-        raise ValueError("工具參數欄位不符合Schema")
+    # 3. arguments是JSON字串；strict=True已保證欄位照Schema，解析成dict即可
+    arguments = json.loads(call.arguments)
 
     # 4. 範圍由使用者決定，模型不能換
     if arguments["scope"] != scope:
@@ -116,22 +111,28 @@ def read_function_call(response, scope):
     return call, arguments
 
 def allowed_url(url, domains):
-    """完整提供：網址必須是http(s)且屬於指定網域；不接受docs.python.org.evil.example這類假網域。"""
-    part = urlsplit(url)
-    host = (part.hostname or "").lower()
-    return (part.scheme in {"http", "https"} and not part.username and not part.password
-            and not any(c in url for c in "\r\n<>")
-            and any(host == d or host.endswith("." + d) for d in domains))
+    """完整提供：網址的主機是否屬於指定網域（含子網域），回傳True或False。
+
+    url：要檢查的網址字串；domains：允許的網域list，例如["docs.streamlit.io"]。
+    主機要「完全相同」或「以.網域結尾」，所以docs.python.org.evil.example這類假網域不會通過。
+    """
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in domains)
 
 
 def page_of(url):
-    """完整提供：只留主機＋路徑，判斷是不是同一頁（忽略#錨點與?追蹤參數）。"""
+    """完整提供：只留主機＋路徑，判斷是不是同一頁（忽略#錨點與?追蹤參數）。
+
+    url：網址字串。例如.../app-dependencies?utm_source=openai#x與.../app-dependencies回傳相同的值。
+    """
     part = urlsplit(url)
     return (part.hostname or "").lower() + part.path.rstrip("/")
 
 def read_search_result(response, domains):
     """完整提供：依序檢查搜尋紀錄、查閱來源、引用與答案，全部通過才回傳。
 
+    response：用了web_search的Responses回應物件。
+    domains：A回傳的allowed_domains，來源與引用都必須在這些網域內。
     回傳：dict，含answer、citations、consulted_urls、search_queries。
     可能錯誤：任何一項不合格就丟出ValueError，不保存部分結果。
     """
@@ -158,8 +159,6 @@ def read_search_result(response, domains):
         if item.type != "message":
             continue
         for content in item.content:
-            if content.type == "refusal":
-                raise ValueError("模型拒答，不保存答案")
             for note in getattr(content, "annotations", None) or []:
                 if note.type != "url_citation":
                     continue
@@ -169,7 +168,7 @@ def read_search_result(response, domains):
                 if citation not in citations:
                     citations.append(citation)
 
-    # 4. 答案：要有文字，也要至少一個引用
+    # 4. 答案：要有文字，也要至少一個引用（拒答時沒有一般文字，也會在這裡停下）
     answer = response.output_text.strip()
     if not answer or not citations:
         raise ValueError("沒有可引用的答案；請記錄查無資料或缺引用，不自行補造")
@@ -187,10 +186,10 @@ def run_search(client, topic, scope, model):
 
     # 3-2. 第一次Responses：只提供prepare_search，請模型提出呼叫
     first = client.responses.create(
-        model=model,
-        instructions=INSTRUCTIONS,
-        input=user_input,
-        tools=[TOOL],
+        model=model,                # 模型名稱，例如gpt-5.4-mini
+        instructions=INSTRUCTIONS,  # 第5節的固定指示，兩次請求共用
+        input=user_input,           # 本次輸入：使用者問題＋選的範圍
+        tools=[TOOL],               # 這次只提供prepare_search一個工具
         tool_choice={"type": "function", "name": "prepare_search"},  # 強制呼叫這個工具
         parallel_tool_calls=False,  # 一次只提出一個呼叫
         include=["reasoning.encrypted_content"],  # 推理項目要在第二次原樣帶回
@@ -211,9 +210,10 @@ def run_search(client, topic, scope, model):
     response = client.responses.create(
         model=model,
         instructions=INSTRUCTIONS,
-        input=followup,
+        input=followup,  # 原輸入＋第一次完整輸出＋函式結果
+        # 這次只提供web_search；filters限制只搜A給的網域（含子網域）
         tools=[{"type": "web_search", "filters": {"allowed_domains": task["allowed_domains"]}}],
-        tool_choice={"type": "web_search"},
+        tool_choice={"type": "web_search"},  # 這次一定要搜尋
         max_tool_calls=1,  # 最多呼叫1次搜尋工具
         include=["web_search_call.action.sources"],  # 要求回傳查閱來源
         max_output_tokens=1800,

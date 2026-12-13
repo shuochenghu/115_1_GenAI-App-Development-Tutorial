@@ -33,9 +33,9 @@ python -m streamlit run week13/week13_web_tools_revised/student/app.py
 | 執行位置 | 金鑰放哪裡 | 讀取方式 |
 |---|---|---|
 | 本機App | 本資料夾的`.env`（由`.env.example`複製）；也可放`student/`或`teacher/`的`.env`，或用環境變數 | `read_setting`：沒有Secrets時讀環境變數，`.env`在啟動時載入 |
-| 本機Notebook | 同一份`week13_web_tools_revised/.env`；也可放Notebook所在資料夾往上的`.env` | API格先讀App資料夾的`.env`，再找目前資料夾往上的`.env` |
+| 本機Notebook | 同一份`week13_web_tools_revised/.env`；也可放Notebook所在資料夾往上的`.env` | 第3節金鑰設定格先讀App資料夾的`.env`，再找目前資料夾往上的`.env`，存成變數`api_key`（不印出） |
 | Streamlit Cloud | App設定的Secrets（格式見`student/.streamlit/secrets.example.toml`，寫在最外層） | `read_setting`：平台Secrets優先 |
-| Colab | Colab的Secrets並授權，再開啟`LOAD_COLAB_KEY` | 讀入本次runtime；Colab不啟動Streamlit |
+| Colab | Colab的Secrets並授權，再把金鑰設定格的`LOAD_COLAB_KEY`改成True | 讀入本次runtime；Colab不啟動Streamlit |
 
 部署時Main file path填`week13/week13_web_tools_revised/student/app.py`（依自己Repo的實際路徑）；入口同層已附`requirements.txt`。真正的`.env`與`secrets.toml`不要提交。
 安裝、讀Colab金鑰、第一階段、第二階段與選讀直接搜尋的開關，預設都是False。
@@ -46,7 +46,7 @@ python -m streamlit run week13/week13_web_tools_revised/student/app.py
 |---|---|---|
 | 送出前預檢 | 程式檢查問題1～300字元、金鑰已設定，並試跑A確認已完成 | 0次 |
 | 第一階段 | 模型依strict Schema提出`prepare_search`呼叫，把問題改寫成英文`search_query` | 最多1次Responses |
-| 執行函式 | 程式檢查完成狀態、拒答、唯一名稱、call_id、欄位，以及scope是否等於使用者所選；通過才執行A | 0次 |
+| 執行函式 | 程式檢查回應完成、只有一個`prepare_search`呼叫（拒答時沒有呼叫），以及scope是否等於使用者所選；欄位由strict Schema保證。通過才執行A | 0次 |
 | 第二階段 | 程式帶回原輸入、第一次的完整輸出與同call_id的`function_call_output`；模型用web_search在A的網域內搜尋 | 最多1次Responses＋1次搜尋工具 |
 | 來源檢查 | 程式確認搜尋完成、來源與引用都在官方網域、引用頁有被查閱、答案非空；全部通過才保存 | 0次 |
 
@@ -57,7 +57,7 @@ python -m streamlit run week13/week13_web_tools_revised/student/app.py
 
 ## 來源、日期與資料不足
 
-- 範圍只有Python官方`docs.python.org`／`www.python.org`與Streamlit官方`docs.streamlit.io`（含子網域）。範圍由使用者選，模型提出不同範圍時程式不執行。
+- 範圍只有Python官方`docs.python.org`／`www.python.org`與Streamlit官方`docs.streamlit.io`（含子網域；官方Web search文件說明`allowed_domains`會包含子網域，網域不加`https://`）。範圍由使用者選，模型提出不同範圍時程式不執行。
 - 來源按鈕來自API的`url_citation`，不從答案文字猜網址。判斷引用頁是否被查閱時，忽略網址的`#`錨點與`?`追蹤參數，只比對主機與路徑。
 - 拒答、未完成、沒有搜尋、來源超出網域、缺引用或答案空白，都會顯示錯誤且不保存，不用固定答案代替。
 - 搜尋工具可能只讀到摘要；B要自己打開原文，確認是否真的支持答案，以及版本、發布或更新日期。官方網站也不保證永遠最新。

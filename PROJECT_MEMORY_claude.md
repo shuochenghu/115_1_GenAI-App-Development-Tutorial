@@ -2,6 +2,25 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第13週修訂版：依現行原則再檢視（2026-12-09，Claude Code依使用者要求）
+
+- 使用者要求依製作與修改原則再次檢視第13週，Claude列出必改M1～M5、建議S1～S6，使用者選「全部照建議」。只改`scripts/build_week13_revised.py`、`verify_week13_revised.py`後重建；手寫的修訂版導讀（新增第13節差異表）、App README、`實作方法比較與建議.md`與課綱同步。原版、其他週與共用模組沒有變動。雙版仍34格（20文字、14程式），ID只把`w13r-colab`換成`w13r-api-setup`。
+- 主要決策：
+  - M1：程式格第一行改成「# 用途：…；先備：…；N次API」，A格也有格首；比照第14週改用`direct_prereq=True`，先備只寫直接需要的格子。
+  - M3：Colab金鑰格與三個API格各自的`load_dotenv`合併成第3節「金鑰設定格」（`LOAD_COLAB_KEY`＋App資料夾`.env`），只存`api_key`、不印出；API格沒有金鑰就在付費前停止。
+  - M2：第11節最後和第10節離線格一樣組好`followup`；第13節只接`followup`、`task`。
+  - M4：verify新增金鑰來源檢查：Notebook與App讀App資料夾的`.env`、App只有Secrets時讀得到（AppTest的`at.secrets`，全為假金鑰）。
+  - M5：課綱第13週加一句修訂版導讀連結。
+  - S1：`read_function_call`只查完成、唯一名稱與scope（strict已保證欄位）；`allowed_url`只比主機與網域；刪掉寫死問題的長度檢查與未用的`*_error`變數；`read_search_result`的拒答改由「沒有文字／引用」擋下。壞提案、壞搜尋各13種。Notebook程式約320行降到308行。A沒有改，和第14週沿用的版本保持一致。
+  - S2：四個檢查函式的docstring補參數說明；`responses.create`的model、instructions、input、tools逐行註解（App同步）。
+  - S3：讀回格改用`record_task`、`record_arguments`、`record_path`。
+  - S4：封面只回想第12週；時間表加「類型」欄，註明第16節是選讀。
+  - S5：App節縮成3句。
+  - S6：重查官方文件，內容仍相符。保留兩點以課前實測確認：Web search指南頁沒寫`max_tool_calls`，也沒有逐字列出`tool_choice={"type":"web_search"}`。
+- 同日追加（使用者回饋「第4節完整提交的順序看不懂」）：第4節改成先一句話說明「模型只開請求單、程式執行、再交回；一題兩次API」，再用requirements.txt題的①～⑥表格（誰→誰、做什麼、實際內容、對應節次），並說明第2次重送是因為store=False；教師導讀第13節差異表加一列。重建後verify仍全數通過。
+- 驗證：清空`OPENAI_*`後build與verify全數通過（6項PASS＋格首標註），原版`verify_week13_simple.py`仍通過，`git diff --check`通過。
+- 未測：真實API仍為0次，`live_test_week13_revised.py`（最多10次Responses＋5次搜尋）未執行；Colab、Cloud、真人瀏覽器、試教未測。未commit／push。
+
 ## 第15週修訂版：MCP概念、部署與專題測試（2026-12-07，Claude Code依使用者要求）
 
 - 第一次用`/weekly-material 15`跑完整流程：
