@@ -132,7 +132,8 @@ TOOL是我們定義的工具：
 本週參數有兩個，都由模型依使用者的問題填寫：search_query是改寫成官方文件常用的英文關鍵字；scope是判斷問題屬於Python、Streamlit，還是兩者都不相關的「不在範圍」。
 enum讓scope只能是這三個值之一；能搜尋哪些網域，由A依scope對應，模型無法自己指定網站。
 strict=True讓模型照Schema格式產生參數，但它不會替你執行函式，也不保證判斷正確、關鍵字合理；長度、網址等規則仍由本機A檢查。
-本週用tool_choice強制模型一定呼叫prepare_search，且一次只呼叫一個，方便專心看清楚來回流程；讓模型自己決定要不要用工具、用哪個，是第14週的內容。
+本週用tool_choice強制模型一定呼叫prepare_search，且一次只呼叫一個，方便專心看清楚來回流程。
+只有一個工具又強制呼叫，效果和第6週的Structured Outputs很像：都是請模型照Schema填好欄位。Function Calling真正的用處，是第14週讓模型自己決定要不要用工具、用哪個。
 
 <!-- 第9格 | w13r-policy -->
 
@@ -480,7 +481,32 @@ else:
 
 ## 12 第二階段前：先看程式怎麼檢查搜尋結果
 
-搜尋後的回應裡有三種證據，意義不同：
+第二次回應的response.output是一個list，依序放模型這次做過的事。以requirements.txt題為例，只留重要欄位，大概長這樣：
+
+```text
+response.status            "completed"；不是completed就不採用
+response.output = [
+  reasoning                模型的推理紀錄；可能沒有，內容加密，不用讀
+  web_search_call          一次搜尋動作
+    status                 "completed"
+    action.type            "search"；也可能是open_page（打開網頁）或find_in_page（在頁內找字），這兩種沒有sources
+    action.queries         ["Streamlit Community Cloud requirements.txt"]：實際搜尋字詞
+    action.sources         [{"type": "url", "url": "https://docs.streamlit.io/..."}]：查閱過的網址
+  message                  最後的答案
+    content[0].type        "output_text"；模型拒答時是"refusal"，沒有答案文字
+    content[0].text        "requirements.txt要放在……"
+    content[0].annotations [{"type": "url_citation", "title": "App dependencies",
+                             "url": "https://docs.streamlit.io/...", "start_index": 12, "end_index": 30}]
+]
+response.output_text       SDK把所有答案文字接起來，方便直接取用
+response.usage             這次的token用量
+```
+
+- web_search_call可能不只一筆，message也可能夾在中間，順序與筆數每次不同，所以程式用type找，不用位置猜。
+- sources要在請求加include=["web_search_call.action.sources"]才會回傳，第13節的請求就有這一行。
+- url_citation的start_index、end_index標出這個引用對應答案文字的哪一段；本週只取title和url。
+
+這些欄位裡有三種證據，意義不同：
 
 | 證據 | 位置 | 代表什麼 |
 |---|---|---|

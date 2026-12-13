@@ -8,14 +8,16 @@
 - 程式：第一次input是問題原文；A先看scope，「不在範圍」丟出ValueError「這題不屬於Python或Streamlit官方文件，本週不搜尋」（只花1次Responses）；`read_function_call(response)`刪掉scope比對；`run_search(client, topic, model)`，下載紀錄不再有頂層scope；送出前試跑A固定用Streamlit。App拿掉表單外的範圍選單，離線練習改成表單內的scope下拉（含不在範圍）＋search_query；15-1讀回格改為比對A的網域＝模型scope對應網域。
 - 說明：第4、5、6（迷你SKILL.md加「不在範圍就告知」）、8、9、11（建議換無關問題觀察）、14（B表加「模型判斷的scope」欄、教師判讀標準）、15節同步。README、search_skill_spec.md、實作方法比較、來源查核紀錄表、教師導讀（第2、3、7節與新增第15節）同步。課前實測改6題（加一題無關問題），記錄預期與模型判斷的scope，最多12次Responses＋6次搜尋。
 - 注意：第14週修訂版仍由使用者選範圍，其`build_search_task`沒有「不在範圍」，本次未改第14週。
-- 驗證：清空`OPENAI_*`後build與verify全數通過，原版`verify_week13_simple.py`仍通過，`git diff --check`通過。真實API 0次；模型能否正確判斷scope、無關問題是否選「不在範圍」未實測；Colab、Cloud、真人瀏覽器、試教未測。未commit／push。
+- 同日追加：使用者問「TOOL schema是必要的嗎」，第5節補一句：只有一個工具又強制呼叫，效果和第6週Structured Outputs很像，Function Calling真正的用處是第14週讓模型自己選工具；教師導讀第15節差異表加一列。重建後verify仍全數通過。
+- 同日追加：使用者要求先說明response欄位，第12節開頭加上第二次回應的簡化欄位結構（status、output內reasoning／web_search_call／message、output_text、usage）與三點說明，再接原本的三種證據表；只改說明格，格數不變。重建後verify仍全數通過。
+- 驗證：清空`OPENAI_*`後build與verify全數通過，原版`verify_week13_simple.py`仍通過，`git diff --check`通過。真實API 0次；模型能否正確判斷scope、無關問題是否選「不在範圍」未實測；Colab、Cloud、真人瀏覽器、試教未測。主要修改已由使用者commit（6957ef0），第5節追加句與第12節欄位說明未commit；未push。
 
 ## 第13週修訂版：第6節Skill對照改寫（2026-12-13，Claude Code依使用者要求）
 
 - 使用者反映第6節「把上學期的Skill轉成Python模組」看不出要表達什麼、沒有程式。只改`scripts/build_week13_revised.py`後重建，不新增程式格，雙版仍34格（20文字、14程式），格ID不變。
 - 改法：標題改為「上學期的Skill，在本週變成哪些程式」；先放一份本週任務的迷你SKILL.md（name、description、輸入、步驟），再用四列表對照TOOL的name／description、parameters、INSTRUCTIONS與A；錯誤處理、輸出格式兩列移到第9節說明末尾（A完成後回顧）；第8節第一句補「也就是第6節SKILL.md裡scripts的角色」；「API不會自動讀取SKILL.md」的聲明只留在教師版的教師提醒。
 - 因為教師提醒讓skill-map格在兩版不同，`verify_week13_revised.py`把skill-map加入可不同的格，並檢查學生版沒有、教師版有教師提醒。`search_skill_spec.md`對照表與教師導讀（第2節差異表、新增第14節）同步。
-- 驗證：清空`OPENAI_*`後build與verify全數通過，原版`verify_week13_simple.py`仍通過，`git diff --check`通過。真實API 0次；Colab、Cloud、真人瀏覽器、試教未測。未commit／push。
+- 驗證：清空`OPENAI_*`後build與verify全數通過，原版`verify_week13_simple.py`仍通過，`git diff --check`通過。真實API 0次；Colab、Cloud、真人瀏覽器、試教未測。已commit（b60a971），未push。
 
 ## 第13週修訂版：依現行原則再檢視（2026-12-09，Claude Code依使用者要求）
 
