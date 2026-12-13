@@ -105,8 +105,11 @@ def check_books():
             actual = next(n for n in app.body if isinstance(n, ast.FunctionDef) and n.name == name)
             assert ast.dump(node) == ast.dump(actual), name
     for s, t in zip(books[0]["cells"], books[1]["cells"]):
-        if s["id"] not in {PREFIX + "cover", PREFIX + "a", PREFIX + "b"}:
+        if s["id"] not in {PREFIX + "cover", PREFIX + "a", PREFIX + "b", PREFIX + "skill-map"}:
             assert s == t, s["id"]
+    skill_map = [next(c for c in book["cells"] if c["id"] == PREFIX + "skill-map") for book in books]
+    assert "教師提醒" not in "".join(skill_map[0]["source"])   # 學生版不放教師提醒
+    assert "教師提醒" in "".join(skill_map[1]["source"])
     assert "教師判讀標準" not in "".join(books[0]["cells"][26]["source"])
     trees = []
     for role in ("student", "teacher"):

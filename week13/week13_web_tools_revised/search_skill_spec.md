@@ -5,14 +5,21 @@
 
 ## Skill組成與程式對應
 
-| Skill的組成 | 本週對應 | 誰讀取／執行 |
+Notebook第6節用一份迷你SKILL.md（name、description、輸入、步驟）對照本週程式：
+
+| SKILL.md的部分 | 本週程式 | 誰讀／誰執行 |
 |---|---|---|
-| name、description | `TOOL`的name、description | 模型讀，用來決定參數 |
-| 任務步驟與注意事項 | `INSTRUCTIONS` | 模型讀 |
-| 輸入格式 | `TOOL`的parameters（strict JSON Schema） | 模型照格式產生參數 |
-| 腳本（scripts） | `build_search_task(search_query, scope)`（A） | 程式執行，模型碰不到 |
-| 錯誤處理 | A與`read_function_call`丟出的ValueError | 程式處理，失敗就停止 |
-| 輸出格式 | A回傳的`query`與`allowed_domains` | 程式用來限制搜尋網域 |
+| name、description | `TOOL`的name、description | 模型讀 |
+| 輸入 | `TOOL`的parameters（strict JSON Schema） | 模型照格式填參數 |
+| 步驟與注意事項 | `INSTRUCTIONS` | 模型讀 |
+| scripts裡的腳本 | `build_search_task(search_query, scope)`（A） | 程式執行，模型碰不到 |
+
+SKILL.md沒寫明、程式要自己補上的兩件事（Notebook第9節說明）：
+
+| 項目 | 本週程式 |
+|---|---|
+| 出錯怎麼辦 | A與`read_function_call`丟出ValueError，程式就停止，不去搜尋 |
+| 輸出長什麼樣 | A回傳`query`與`allowed_domains`，程式用來限制搜尋網域 |
 
 ## 模組契約
 

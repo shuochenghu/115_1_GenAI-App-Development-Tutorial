@@ -171,21 +171,38 @@ TOOL = {
 
 <!-- 第10格 | w13r-skill-map -->
 
-## 6 把上學期的Skill轉成Python模組
+## 6 上學期的Skill，在本週變成哪些程式
 
-上學期在Claude Desktop用過Skill：一個資料夾裡有SKILL.md說明用途與步驟，必要時附上腳本。放進應用程式時，同樣的設計會變成這些Python元件：
+上學期在Claude Desktop用過Skill。如果把本週的任務寫成一份SKILL.md，大概長這樣：
 
-| Skill的組成 | 本週對應 | 誰讀取／執行 |
+```markdown
+---
+name: prepare_search
+description: 把使用者問題整理成官方文件搜尋規格，只查Python或Streamlit官方網站。
+---
+## 輸入
+- search_query：官方文件常用的英文關鍵字，2～8個字，不含網址
+- scope：Python或Streamlit，照抄使用者選的範圍
+
+## 步驟
+1. 執行scripts/build_search_task.py，取得可以搜尋的官方網域。
+2. 只在這些網域找資料，回答時附上引用；證據不足就明說。
+```
+
+在Claude Desktop，平台會替你讀這份檔案、執行腳本。自己寫App時，要把它拆開，放進上一格的程式：
+
+| SKILL.md的部分 | 本週程式 | 誰讀／誰執行 |
 |---|---|---|
-| name、description | TOOL的name、description | 模型讀，用來決定參數 |
-| 任務步驟與注意事項 | INSTRUCTIONS | 模型讀 |
-| 輸入格式 | TOOL的parameters（JSON Schema） | 模型照格式產生參數 |
-| 腳本（scripts） | build_search_task（A） | 程式執行，模型碰不到 |
-| 錯誤處理 | A與read_function_call丟出的ValueError | 程式處理，失敗就停止 |
-| 輸出格式 | A回傳的query與allowed_domains | 程式用來限制搜尋網域 |
+| name、description | TOOL的name、description | 模型讀 |
+| 輸入 | TOOL的parameters（JSON Schema） | 模型照格式填參數 |
+| 步驟與注意事項 | INSTRUCTIONS | 模型讀 |
+| scripts裡的腳本 | build_search_task（第8節的A） | 程式執行，模型碰不到 |
 
-所以「Skill-like模組」是一種設計方式：把任務的目的、輸入、輸出、限制與錯誤寫清楚，Notebook與App共用同一個A。
-這是課程的模組設計，API不會自動讀取本機的search_skill_spec.md，它也不是已安裝的平台Skill。
+前三列是寫給模型看的文字，上一格已經定義好；最後一列是真正會執行的Python，第8節由你完成。
+本週說的「Skill-like模組」，就是用這種方式把一個任務拆成：模型讀的說明，加上程式執行的函式。
+
+
+<font color="#6A1B9A">教師提醒：</font>上面的SKILL.md只是對照用的範例，本週不使用任何平台的Skill功能；API不會自動讀取本機的SKILL.md或search_skill_spec.md。學生問「能不能直接把SKILL.md交給API」時，說明本週要自己把它拆成TOOL、INSTRUCTIONS與A。
 
 <!-- 第11格 | w13r-sample-intro -->
 
@@ -223,7 +240,7 @@ print("call_id：", sample_call["call_id"])
 
 ## 8 A：寫出程式負責執行的本機函式
 
-模型提出prepare_search後，真正執行的是build_search_task。它先檢查模型給的參數，再產生搜尋規格；這一格不需要前面的程式格，也不呼叫API。
+模型提出prepare_search後，真正執行的是build_search_task，也就是第6節SKILL.md裡scripts的角色。它先檢查模型給的參數，再產生搜尋規格；這一格不需要前面的程式格，也不呼叫API。
 已提供：search_query與scope的檢查。你負責：建立官方網域對照，回傳規定格式的dict。
 
 | 項目 | 規格 |
@@ -306,6 +323,13 @@ except NotImplementedError as exc:
 4. scope必須和使用者選的相同，模型不能自行換範圍。
 
 通過後才把參數交給A。<font color="#C62828"><b>不要用eval執行模型給的字串，也不讓模型任意執行Python、讀檔或下載網址。</b></font>
+
+第6節的SKILL.md沒寫明的兩件事，程式裡要自己補上：
+
+| 項目 | 本週程式 |
+|---|---|
+| 出錯怎麼辦 | A與read_function_call丟出ValueError，程式就停止，不去搜尋 |
+| 輸出長什麼樣 | A回傳query與allowed_domains，程式用來限制搜尋網域 |
 
 <!-- 第17格 | w13r-call-reader -->
 

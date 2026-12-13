@@ -2,6 +2,13 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第13週修訂版：第6節Skill對照改寫（2026-12-13，Claude Code依使用者要求）
+
+- 使用者反映第6節「把上學期的Skill轉成Python模組」看不出要表達什麼、沒有程式。只改`scripts/build_week13_revised.py`後重建，不新增程式格，雙版仍34格（20文字、14程式），格ID不變。
+- 改法：標題改為「上學期的Skill，在本週變成哪些程式」；先放一份本週任務的迷你SKILL.md（name、description、輸入、步驟），再用四列表對照TOOL的name／description、parameters、INSTRUCTIONS與A；錯誤處理、輸出格式兩列移到第9節說明末尾（A完成後回顧）；第8節第一句補「也就是第6節SKILL.md裡scripts的角色」；「API不會自動讀取SKILL.md」的聲明只留在教師版的教師提醒。
+- 因為教師提醒讓skill-map格在兩版不同，`verify_week13_revised.py`把skill-map加入可不同的格，並檢查學生版沒有、教師版有教師提醒。`search_skill_spec.md`對照表與教師導讀（第2節差異表、新增第14節）同步。
+- 驗證：清空`OPENAI_*`後build與verify全數通過，原版`verify_week13_simple.py`仍通過，`git diff --check`通過。真實API 0次；Colab、Cloud、真人瀏覽器、試教未測。未commit／push。
+
 ## 第13週修訂版：依現行原則再檢視（2026-12-09，Claude Code依使用者要求）
 
 - 使用者要求依製作與修改原則再次檢視第13週，Claude列出必改M1～M5、建議S1～S6，使用者選「全部照建議」。只改`scripts/build_week13_revised.py`、`verify_week13_revised.py`後重建；手寫的修訂版導讀（新增第13節差異表）、App README、`實作方法比較與建議.md`與課綱同步。原版、其他週與共用模組沒有變動。雙版仍34格（20文字、14程式），ID只把`w13r-colab`換成`w13r-api-setup`。
