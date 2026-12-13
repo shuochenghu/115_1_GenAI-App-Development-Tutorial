@@ -2,6 +2,14 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第13週修訂版：範圍改由模型判斷、加入「不在範圍」（2026-12-13，Claude Code依使用者要求）
+
+- 使用者認為把問題＋範圍包成JSON送給模型、再要模型照抄範圍不自然，選擇「方案二＋不在範圍」：使用者只打問題，TOOL的scope改為模型依問題判斷（enum Python／Streamlit／不在範圍）。只改`build_week13_revised.py`、`verify_week13_revised.py`、`live_test_week13_revised.py`後重建；雙版仍34格，格ID不變。
+- 程式：第一次input是問題原文；A先看scope，「不在範圍」丟出ValueError「這題不屬於Python或Streamlit官方文件，本週不搜尋」（只花1次Responses）；`read_function_call(response)`刪掉scope比對；`run_search(client, topic, model)`，下載紀錄不再有頂層scope；送出前試跑A固定用Streamlit。App拿掉表單外的範圍選單，離線練習改成表單內的scope下拉（含不在範圍）＋search_query；15-1讀回格改為比對A的網域＝模型scope對應網域。
+- 說明：第4、5、6（迷你SKILL.md加「不在範圍就告知」）、8、9、11（建議換無關問題觀察）、14（B表加「模型判斷的scope」欄、教師判讀標準）、15節同步。README、search_skill_spec.md、實作方法比較、來源查核紀錄表、教師導讀（第2、3、7節與新增第15節）同步。課前實測改6題（加一題無關問題），記錄預期與模型判斷的scope，最多12次Responses＋6次搜尋。
+- 注意：第14週修訂版仍由使用者選範圍，其`build_search_task`沒有「不在範圍」，本次未改第14週。
+- 驗證：清空`OPENAI_*`後build與verify全數通過，原版`verify_week13_simple.py`仍通過，`git diff --check`通過。真實API 0次；模型能否正確判斷scope、無關問題是否選「不在範圍」未實測；Colab、Cloud、真人瀏覽器、試教未測。未commit／push。
+
 ## 第13週修訂版：第6節Skill對照改寫（2026-12-13，Claude Code依使用者要求）
 
 - 使用者反映第6節「把上學期的Skill轉成Python模組」看不出要表達什麼、沒有程式。只改`scripts/build_week13_revised.py`後重建，不新增程式格，雙版仍34格（20文字、14程式），格ID不變。

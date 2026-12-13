@@ -45,8 +45,8 @@ python -m streamlit run week13/week13_web_tools_revised/student/app.py
 | 階段 | 誰做、做什麼 | 請求 |
 |---|---|---|
 | 送出前預檢 | 程式檢查問題1～300字元、金鑰已設定，並試跑A確認已完成 | 0次 |
-| 第一階段 | 模型依strict Schema提出`prepare_search`呼叫，把問題改寫成英文`search_query` | 最多1次Responses |
-| 執行函式 | 程式檢查回應完成、只有一個`prepare_search`呼叫（拒答時沒有呼叫），以及scope是否等於使用者所選；欄位由strict Schema保證。通過才執行A | 0次 |
+| 第一階段 | 使用者直接提問；模型依strict Schema提出`prepare_search`呼叫：判斷`scope`（Python、Streamlit或「不在範圍」），並把問題改寫成英文`search_query` | 最多1次Responses |
+| 執行函式 | 程式檢查回應完成、只有一個`prepare_search`呼叫（拒答時沒有呼叫）；欄位由strict Schema保證。通過才執行A；scope是「不在範圍」時A停止並顯示訊息，不進入第二階段 | 0次 |
 | 第二階段 | 程式帶回原輸入、第一次的完整輸出與同call_id的`function_call_output`；模型用web_search在A的網域內搜尋 | 最多1次Responses＋1次搜尋工具 |
 | 來源檢查 | 程式確認搜尋完成、來源與引用都在官方網域、引用頁有被查閱、答案非空；全部通過才保存 | 0次 |
 
@@ -57,7 +57,7 @@ python -m streamlit run week13/week13_web_tools_revised/student/app.py
 
 ## 來源、日期與資料不足
 
-- 範圍只有Python官方`docs.python.org`／`www.python.org`與Streamlit官方`docs.streamlit.io`（含子網域；官方Web search文件說明`allowed_domains`會包含子網域，網域不加`https://`）。範圍由使用者選，模型提出不同範圍時程式不執行。
+- 範圍只有Python官方`docs.python.org`／`www.python.org`與Streamlit官方`docs.streamlit.io`（含子網域；官方Web search文件說明`allowed_domains`會包含子網域，網域不加`https://`）。範圍由模型依問題判斷，但只能是enum的三個值；能搜尋哪些網域由A對應，模型無法指定其他網站。模型可能判斷錯，B表要記錄判斷對不對。
 - 來源按鈕來自API的`url_citation`，不從答案文字猜網址。判斷引用頁是否被查閱時，忽略網址的`#`錨點與`?`追蹤參數，只比對主機與路徑。
 - 拒答、未完成、沒有搜尋、來源超出網域、缺引用或答案空白，都會顯示錯誤且不保存，不用固定答案代替。
 - 搜尋工具可能只讀到摘要；B要自己打開原文，確認是否真的支持答案，以及版本、發布或更新日期。官方網站也不保證永遠最新。
@@ -66,9 +66,9 @@ python -m streamlit run week13/week13_web_tools_revised/student/app.py
 
 ## 狀態與下載
 
-- 新提交先清掉舊結果；切換範圍、切換API或按「清除結果」也會清空。表單內改字後要再按提交，畫面只顯示最後一次成功提交。
-- 一般rerun與下載不會重新搜尋。下載的`web_search_record.json`包含問題、範圍、模型、模型提出的參數、A的結果、引用、查閱網址、實際搜尋字詞、UTC時間與兩次usage；不含金鑰與原始reasoning內容。
-- 下載後把`web_search_record.json`放到Notebook所在的資料夾（Colab拖進左側「檔案」窗格），執行15-1讀回格：檢查scope、A的query與模型提案一致，每個引用都在官方網域且是本次查閱過的頁面。0次API。
+- 新提交先清掉舊結果；切換API或按「清除結果」也會清空。表單內改字後要再按提交，畫面只顯示最後一次成功提交。
+- 一般rerun與下載不會重新搜尋。下載的`web_search_record.json`包含問題、模型、模型提出的參數（含判斷的scope）、A的結果、引用、查閱網址、實際搜尋字詞、UTC時間與兩次usage；不含金鑰與原始reasoning內容。
+- 下載後把`web_search_record.json`放到Notebook所在的資料夾（Colab拖進左側「檔案」窗格），執行15-1讀回格：檢查A的網域與模型判斷的scope相符、A的query與模型提案一致，每個引用都在官方網域且是本次查閱過的頁面。0次API。
 - 失敗時沒有可下載的紀錄，請在B表用文字記錄錯誤與預期。不要為了填表反覆呼叫API。
 
 ## 作業與第14週

@@ -157,7 +157,7 @@ def bad_proposals():
         body = first_body(); body["status"] = status; cases.append(body)
     body = first_body(); body["output"][1]["name"] = "delete_files"; cases.append(body)
     for value in ("not JSON",                                               # json.loads丟出ValueError子類別
-                  {"search_query": QUERY, "scope": "Python"},              # 模型換範圍
+                  {"search_query": QUERY, "scope": "不在範圍"},             # 模型判斷不在範圍
                   {"search_query": "https://docs.streamlit.io", "scope": "Streamlit"},
                   {"search_query": "a" * 81, "scope": "Streamlit"},
                   {"search_query": "  ", "scope": "Streamlit"},
@@ -207,8 +207,9 @@ def check_local_and_http():
     build, run = ns["build_search_task"], ns["run_search"]
     assert build("  測試 keyword  ", "Python") == {"query": "測試 keyword", "allowed_domains": ["docs.python.org", "www.python.org"]}
     for query, scope in ((" ", "Python"), ("a" * 81, "Python"), ("x", "Other"), (None, "Python"),
-                         ("see www.python.org", "Python"), ("http://x", "Python")):
+                         ("see www.python.org", "Python"), ("http://x", "Python"), (QUERY, "不在範圍")):
         rejects(lambda: build(query, scope))
+    rejects(lambda: functions(False)["build_search_task"](QUERY, "不在範圍"))   # 學生版也先擋不在範圍
     rejects(lambda: functions(False)["build_search_task"](QUERY, "Streamlit"), NotImplementedError)
     assert ns["allowed_url"]("https://sub.docs.streamlit.io/a", ["docs.streamlit.io"])
     assert not ns["allowed_url"]("https://docs.streamlit.io.evil.example/a", ["docs.streamlit.io"])
@@ -236,7 +237,7 @@ def check_local_and_http():
 
     def invoke():
         with factory(api_key="offline-test-placeholder", max_retries=0, timeout=60.0) as client:
-            return run(client, TOPIC, "Streamlit", "offline-model")
+            return run(client, TOPIC, "offline-model")
 
     result = invoke()
     assert len(calls) == 2 and result["citations"][0]["url"] == URL and result["publication_date"] is None
@@ -244,9 +245,10 @@ def check_local_and_http():
     first_req, second_req = calls
     assert first_req["parallel_tool_calls"] is False and first_req["tools"][0]["strict"] is True
     assert set(first_req["tools"][0]["parameters"]["properties"]) == {"search_query", "scope"}
+    assert first_req["tools"][0]["parameters"]["properties"]["scope"]["enum"] == ["Python", "Streamlit", "不在範圍"]
     assert first_req["include"] == ["reasoning.encrypted_content"]
     assert first_req["tool_choice"] == {"type": "function", "name": "prepare_search"}
-    assert json.loads(first_req["input"][0]["content"]) == {"question": TOPIC, "scope": "Streamlit"}
+    assert first_req["input"][0] == {"role": "user", "content": TOPIC}   # 使用者直接提問
     assert second_req["tool_choice"] == {"type": "web_search"} and second_req["max_tool_calls"] == 1
     assert second_req["include"] == ["web_search_call.action.sources"]
     assert second_req["tools"][0]["filters"]["allowed_domains"] == ["docs.streamlit.io"]
@@ -256,6 +258,13 @@ def check_local_and_http():
     assert second_req["input"][1]["encrypted_content"] == "offline-encrypted-placeholder"
     output = second_req["input"][-1]
     assert output["call_id"] == "call_mock" and json.loads(output["output"]) == build(QUERY, "Streamlit")
+    # 模型判斷Python：第二次只搜尋Python官方網域
+    calls.clear(); state["first"] = first_body(scope="Python")
+    try:
+        invoke()
+    except ValueError:
+        pass   # 模擬的搜尋結果是Streamlit網址，會被擋；這裡只看送出的網域
+    assert calls[1]["tools"][0]["filters"]["allowed_domains"] == ["docs.python.org", "www.python.org"]
     for case in bad_proposals():
         calls.clear(); state["first"] = case
         rejects(invoke)
@@ -376,10 +385,12 @@ def check_apps(state, calls, factory):
     def clean(at):
         assert not at.exception, [x.message for x in at.exception]
 
-    def submit(at, topic=TOPIC, manual=None):
+    def submit(at, topic=TOPIC, manual=None, manual_scope=None):
         at.text_area[0].set_value(topic)
         if manual is not None:
             at.text_input[0].set_value(manual)
+        if manual_scope is not None:
+            at.selectbox[0].select(manual_scope)
         at.button[1].click().run()
         clean(at)
 
@@ -417,6 +428,11 @@ def check_apps(state, calls, factory):
                 assert json.loads(at.json[0].value) == {"query": "st.cache_data", "allowed_domains": ["docs.streamlit.io"]}
                 submit(at, manual="https://docs.streamlit.io")
                 assert at.error and not calls
+                submit(at, manual="weather", manual_scope="不在範圍")
+                assert at.error and "不屬於" in at.error[0].value and not calls
+                submit(at, manual="numpy", manual_scope="Python")
+                assert json.loads(at.json[0].value)["allowed_domains"] == ["docs.python.org", "www.python.org"]
+                at.selectbox[0].select("Streamlit").run()
                 at.checkbox[0].check().run()
                 for bad in (" ", "文" * 301):
                     submit(at, bad)
@@ -448,11 +464,12 @@ def check_apps(state, calls, factory):
                 before = len(calls)
                 at.button[0].click().run()
                 assert record(at) is None and len(calls) == before
-                submit(at)
+                # 模型判斷不在範圍：只有第1次請求，不搜尋、不保存
+                state["first"] = first_body(scope="不在範圍")
                 before = len(calls)
-                at.selectbox[0].select("Python").run()
-                assert record(at) is None and len(calls) == before
-                at.selectbox[0].select("Streamlit").run()
+                submit(at)
+                assert record(at) is None and "不屬於" in at.error[0].value and len(calls) - before == 1
+                state["first"] = first_body()
                 submit(at)
                 at.checkbox[0].uncheck().run()
                 assert record(at) is None
