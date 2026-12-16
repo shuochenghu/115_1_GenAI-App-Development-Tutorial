@@ -2,6 +2,15 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第14週修訂版：範圍改由模型判斷，對齊第13週（2026-12-14，Claude Code依使用者要求）
+
+- 使用者問「依第13週的修改，第14週是否要改」。Claude指出第14週仍是「使用者選範圍、問題＋範圍包成JSON、模型照抄scope」，4-1也說錯「build_search_task就是第13週的A」，使用者選方案一（模型判斷）。只改`scripts/templates/week14_agent_core_revised.py`、`build_week14_revised.py`、`verify_week14_revised.py`後重建；雙版仍50格（28文字、22程式），格ID不變。
+- 程式：第一則input只放問題原文；`search_official`的scope改成「依問題判斷屬於哪個官方文件」，enum仍是Python／Streamlit，不加「不在範圍」。無關問題由INSTRUCTIONS要模型不用工具、直接回insufficient（Agent本來就能選直接回答）。`read_function_call(response, sources)`刪掉scope比對；候選頁面登記時記下scope，`read_official_page(source_id, sources)`用它檢查網址；兩次搜尋可判斷不同範圍。`run_agent(client, question, model)`、`new_record(question, model)`，紀錄頂層不再有scope，schema_version改為`week14-agent-revised-2`。App拿掉範圍選單（context只剩API開關與模型）。
+- 說明：封面紅字、第3節（第13週回想改為模型判斷範圍、只有一個工具；呼應第13週第5節「Function Calling的用處是讓模型自己選工具」）、角色表、3-1路徑表、第4節工具表、4-1（沿用第13週A的規格但沒有不在範圍）、第5節離線情境加「不在範圍」（共五種）、8-1～8-4、第9節真實格（拿掉scope、印出arguments）、第11節App、第12節常見錯誤同步。README、工具契約、B表（「模型判斷的範圍」）、教師導讀（第2節差異表加一列、第5／8／9節、新增第11節）同步。
+- verify：full_check改為每個候選頁面的scope須等於登記它的搜尋；新增模型判斷Python只搜Python網域、兩次搜尋判斷不同範圍、Streamlit搜尋回Python網址→invalid_search、scope填「不在範圍」→invalid_call、閱讀用錯範圍被擋、第一則input是問題原文、App沒有範圍選單、五種離線情境。
+- 驗證：清空`OPENAI_*`後build與verify全部通過（51條完整路徑、131次MockTransport API、21次MockTransport網頁HTTP；讀回格12類竄改，full_check另3類）；Codex原版`verify_week14.py`仍通過；`git diff --check`通過。第15週MCP的`search_official(search_query, scope)`參數不變，未改。
+- 未測：真實API 0次；模型能否正確判斷scope、無關問題是否不用工具直接說明（已列入導讀第9節課前必測）；Colab、Cloud、真人瀏覽器、試教未測。未commit、未push。
+
 ## 第13週修訂版：範圍改由模型判斷、加入「不在範圍」（2026-12-13，Claude Code依使用者要求）
 
 - 使用者認為把問題＋範圍包成JSON送給模型、再要模型照抄範圍不自然，選擇「方案二＋不在範圍」：使用者只打問題，TOOL的scope改為模型依問題判斷（enum Python／Streamlit／不在範圍）。只改`build_week13_revised.py`、`verify_week13_revised.py`、`live_test_week13_revised.py`後重建；雙版仍34格，格ID不變。
