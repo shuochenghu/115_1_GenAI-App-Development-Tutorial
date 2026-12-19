@@ -103,13 +103,10 @@ def cells_for(teacher):
 
         這週沿用第14週的題目：「在Streamlit表單裡，修改輸入值和按下提交按鈕，分別何時讓程式重新執行？」
 
-        先用借書來想：你要先知道圖書館有哪些書，取得同意，最後才真的借出來。
-        看到書目，不等於已經借到書。
-
         | 接法 | 誰決定下一步 | 誰連接、誰執行工具 |
         |---|---|---|
-        | 第13週Tool Calling | 模型提出一次`prepare_search` | 我們的App檢查參數後執行 |
-        | 第14週Agent | 模型看完結果，再選搜尋、閱讀或回答 | 我們的App管範圍、次數和停止 |
+        | 第13週Tool Calling | 程式排好固定兩步：先`prepare_search`，再`web_search` | 我們的App檢查參數後執行 |
+        | 第14週Agent | 模型看完結果，再選搜尋、閱讀或回答 | 我們的App限定官方網域與次數，並決定何時擋下 |
         | 第15週MCP | 這週由老師指定：搜尋→閱讀 | host裡的client透過協定連到server |
 
         Tool Calling說的是「模型怎麼提出要用工具」；Agent是「把決定放進迴圈」；MCP是「工具怎麼接上來的標準方式」。
@@ -118,15 +115,16 @@ def cells_for(teacher):
     md("roles", '''
         ## 3 MCP裡誰負責什麼
 
-        ```mermaid
-        flowchart LR
-            H[老師操作的host] --> A[檢查A與這一步的同意]
-            A --> C[host裡的MCP client]
-            C -->|stdio：列工具、呼叫工具| S[本機server]
-            S --> F[固定的搜尋候選與手寫片段]
-            F --> S
-            S -->|結果或錯誤| C
-        ```
+        先用借書來想：先看書目，取得同意，最後才真的借出來。看到書目，不等於已經借到書。
+        對到MCP：看書目＝列出工具（tools/list）；取得同意＝第4節的A；借出來＝呼叫工具（tools/call）。
+
+        示範裡的host和client都在老師執行的`client.py`裡；server是另一支程式`server.py`。
+        兩者之間用**stdio**連線：host在同一台電腦上啟動server程式，用標準輸入輸出互傳訊息，不經過網路。
+
+        一次呼叫怎麼走：
+
+        - 去程：**老師操作的host** → **檢查A（第4節）與這一步的同意** → **host裡的MCP client** →（stdio：列工具、呼叫工具）→ **本機server** → **固定的搜尋候選與手寫片段**
+        - 回程：資料交回**server** → server把**結果或錯誤**交回**client**
 
         | 角色 | 負責什麼 |
         |---|---|
@@ -144,7 +142,7 @@ def cells_for(teacher):
 
         | 工具 | 要傳什麼 | 會拿到什麼 |
         |---|---|---|
-        | `search_official` | `search_query`：1～80字、不含網址；`scope`：固定是Streamlit | 候選清單，每筆有代號，例如`s1` |
+        | `search_official` | `search_query`：1～80字、不含網址；`scope`：固定是Streamlit（示範沒有模型判斷範圍，題目只查Streamlit） | 候選清單，每筆有代號，例如`s1` |
         | `read_official_page` | `source_id`：剛才搜尋拿到的代號 | 這個來源的文字片段 |
 
         下一格是手寫的小例子，不是真的連線結果。
@@ -215,7 +213,7 @@ def cells_for(teacher):
         執行順序：A定義格 → A檢查函式格 → A自我檢查格。只用`print`不`return`，會得到`None`，檢查不會通過。
         修改A之後，記得重跑A定義格，再重跑自我檢查。
 
-        老師的示範用的是完整版規則，不需要等你的A。
+        老師的`client.py`已經內建A的完整答案，所以示範不需要等你的A。
         想用自己的A實際連一次MCP，可以課後做選做：在自己的電腦安裝`mcp==1.26.0`，把`allow_tool`貼進`mcp_demo_revised/client_student.py`。做法見[示範說明](mcp_demo_revised/README.md)。
     ''')
     code("a", TEACHER_A if teacher else STUDENT_A)
@@ -291,7 +289,12 @@ def cells_for(teacher):
         服務故障（逾時、429）用離線模擬，不要花錢故意製造錯誤。
 
         測之前先在[B判讀紀錄](''' + B_TABLE + ''')寫下預期，測完再寫實際結果。
-        下一格是三個虛構的例子。執行後想一想：為什麼「有文字輸出」不等於成功？
+        狀態只能填五種：成功、資訊不足、輸入擋下、服務失敗、未測。
+
+        下一格是三個虛構的例子。執行後比較三筆：
+        - 哪一筆有文字輸出？它算成功嗎？
+        - 哪一筆送出了請求，卻沒有輸出？
+        - 由此可知：判斷結果要看**狀態**，不是看有沒有文字。
     ''')
     code("status", '''
         # 虛構案例，只練習判讀；不連任何服務、不產生模型回答。
@@ -301,7 +304,7 @@ def cells_for(teacher):
             {"case": "模擬逾時", "sent": 1, "status": "服務失敗", "output": None},
         ]
         for item in examples:
-            print(item["case"], "→", item["status"], "；虛構送出次數", item["sent"])
+            print(item["case"], "→ 狀態：", item["status"], "；虛構送出次數", item["sent"], "；輸出：", item["output"])
     ''')
     md("b-note", ('''
         **教師判讀提示：**
@@ -322,7 +325,7 @@ def cells_for(teacher):
         |---|---|
         | 一般文字 | 2次Responses |
         | 自建RAG | 2次Responses＋2次Embedding（需要建索引時再加1次） |
-        | 第14週型Agent | 12次Responses＋4次內建搜尋＋4次網頁讀取 |
+        | 第14週型Agent | 12次Responses（其中最多4次是搜尋請求，不另外加）＋4次網頁HTTP |
 
         用到上限就停下，沒測完的寫「待補」。
         費用依模型和當天價格計算，請查[OpenAI官方價格](https://developers.openai.com/api/docs/pricing)；請求次數不能直接換算成價格。

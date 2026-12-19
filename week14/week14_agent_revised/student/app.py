@@ -291,7 +291,7 @@ def search_official(client, search_query, scope, record):
     回傳：給外層模型的觀察dict，含搜尋摘要和候選代號；不是頁面原文。
     """
     task = build_search_task(search_query, scope)
-    event = record["trace"][-1]
+    event = record["trace"][-1]   # run_agent剛記下的這次搜尋；下面用它的turn與call_id
 
     # 1. 送出前先記一筆請求；逾時時伺服器可能已處理，不能當作0次
     request = {"layer": "search", "turn": event["turn"], "call_id": event["call_id"],

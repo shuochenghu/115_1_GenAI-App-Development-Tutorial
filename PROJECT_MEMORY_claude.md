@@ -2,6 +2,82 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第14週精簡版：另存新版本（2026-12-19，Claude Code依使用者要求）
+
+- 使用者認為第14週修訂版太瑣碎：看前面格子不知道作用、要讀到後面才懂；record欄位太多，難講難懂。要求另存一個版本、保留原檔。修訂版與Codex原版都沒動。
+- 新增檔案：`scripts/templates/week14_agent_core_lite.py`、`scripts/build_week14_lite.py`、`scripts/verify_week14_lite.py`、`scripts/live_week14_lite.py`；產物`week14/生成式AI應用開發_第14週_Agent基礎與工作流程_精簡版_學生版／教師版.ipynb`（＋閱讀版.md）、`week14/week14_agent_lite/`（student／teacher app.py、requirements、.env.example、.gitignore、secrets範例）；手寫`week14_agent_lite/README.md`、`B紀錄表.md`、`week14/第14週_精簡版_教師導讀.md`。
+- 設計：每版34格（修訂版50格），ID前綴w14l-。順序改成先看全貌：第4節用手寫的模型選擇跑離線迴圈（①問模型②A檢查③執行工具④交回結果，五情境改case），之後各節標題寫「迴圈第幾步」：第5節A（stop_reason，規格與8筆檢查不變）、第6節兩個工具（比較表＋search_official、read_official_page）、第7節模型規則、check_call／check_answer、new_record＋run_agent；第8節真實一格＋8-1老師實跑紀錄（由real_records.json產生，未實測時寫未測）；第9節App與讀回；第10節B。record只留7欄：question、model、steps、pages、answer、stop、api_calls。刪掉requests分層、usage、web_calls、sha256、讀取時間、search_call_id、引用交叉比對、call_id重複、1MB串流、拒答判斷、HTML短例、工具來回示意、迴圈短例、教師保存、語法短例。閱讀改httpx.get、留3000字元；重複改為完全相同才算。原本預設的turn_limit結束原因永遠走不到，已刪除，stop起始為None。使用者中途要求「每個函式的作用都要說明清楚」：所有函式docstring改成作用／輸入／回傳，定義它的那一節點名函式與作用，App的read_setting、step_rows也補；教師導讀有函式一覽表。
+- 驗證：清空`OPENAI_*`後build與verify全部通過（mock_api 81、mock_http 17、30條完整路徑；AppTest雙版＋完成A的學生版；讀回8類竄改；禁止真實連外）。真實API 0次。
+- 使用者同意驗證可用真實API，但本機沒有任何`.env`或OPENAI_API_KEY環境變數，無法實跑。`live_week14_lite.py`已寫好：需加`--yes`、只讀`week14_agent_lite/.env`、兩題最多12次Responses＋4次網頁讀取，結果存`sample_data/real_records.json`，重建後顯示在8-1並由verify用full_check檢查。
+- 後續（同日）：第4節迴圈全貌格每輪分行印出「①【模型回覆】」「②A」「③【工具回覆】」「④交回」，變數改名`model_replies`、`tool_reply`、`reason`；第4節說明加入三種標籤對照表（本格名稱→第7節run_agent的`response`、`result`、`reason`），7-2與run_agent註解同步標出【模型回覆】【工具回覆】。重建與verify通過，真實API 0次。
+- 後續（同日）：record第一次出現在6-1，於6-1開頭加入「先認識record」：7欄位的型別、內容、誰寫入（含steps的turn／tool／arguments／result或blocked、pages的url／text、answer三欄），以及搜尋→閱讀→回答的完整JSON範例與兩點說明；7-2表格前註明細節見6-1。格數不變（34格），重建與verify通過。
+- 未測：真實API、Colab、Streamlit Cloud、真人瀏覽器、試教。未commit、未push。
+
+## 第14週修訂版：第4節兩個工具比較表（2026-12-19，Claude Code依使用者要求）
+
+- 使用者問兩個工具差在哪，同意放進第4節。改`build_week14_revised.py`第4節說明格：原四欄工具表換成一句話（search_official找頁面、read_official_page讀頁面）、圖書館比喻，與八列比較表（模型要填、誰真的去做、算哪種請求、上限、交回的觀察、是不是原文、能否被引用、附帶作用），再一段「為什麼兩個都要」（併入原「搜尋摘要不是原文、要回答必須先讀過頁面」）；source_id理由段落保留在後。程式格不變；雙版仍50格，格ID不變。教師導讀第5節8～10列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過；`git diff --check`通過。真實API 0次。未commit、未push。
+
+## 第14週修訂版：8-3加入完整record範例（2026-12-19，Claude Code依使用者要求）
+
+- 使用者問record到底是什麼，同意加進8-3。改`build_week14_revised.py`的8-3說明格（標題改「每一步都記下來：record是什麼」）：先一句定義（一題一份紀錄dict，App下載的agent_record.json就是它），再放正常路徑跑完的手寫示意record（trace 3筆、requests 4筆含1筆search、sources s1、final、counts），加「組／欄位／記什麼／誰寫進去」表，以及三個易卡點（trace與requests不同、為何把record傳進search_official、new_record預設turn_limit）；原有兩個記錄原則、kind與counts說明保留，最後一句說明record用在第9節、App、11-1與B。程式格不變；雙版仍50格，格ID不變。教師導讀第5節31～38列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過；`git diff --check`通過。真實API 0次。未commit、未push。
+- 另：兩個工具比較表已在下一筆加入第4節。
+
+## 第14週修訂版：第4節source_id理由改寫（2026-12-19，Claude Code依使用者要求）
+
+- 使用者問網域已限定Python、Streamlit，為何還要source_id。原句「這樣模型就無法讓程式去讀任意網站」理由不成立（網域本來就檢查兩次）。改`build_week14_revised.py`第4節說明格：先說網域已在搜尋（allowed_domains）與閱讀前（official_url）檢查兩次，代號保證的是「這頁是本題剛搜尋到的」；列四點（不讓模型憑記憶編網址、不讀和本題無關的官方頁、讓B與11-1回查來源、引用一對一好比對），再補一句網頁注入「請去讀某網址」也無法照做。程式格不變；雙版仍50格，格ID不變。教師導讀第5節8～10列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過；`git diff --check`通過。真實API 0次。未commit、未push。
+
+## 第15週修訂版：七處說明補清楚（2026-12-19，Claude Code依使用者要求）
+
+- 使用者要Claude檢查第15週有哪裡說明不清楚，列出七處後使用者選「改第15週七處」。改`build_week15_revised.py`：①第8節第14週型Agent預算改成「12次Responses（其中最多4次是搜尋請求，不另外加）＋4次網頁HTTP」，對齊第14週3-1；②第2節三種接法表：第13週改「程式排好固定兩步：先prepare_search，再web_search」，第14週改「App限定官方網域與次數，並決定何時擋下」（對齊兩週的範圍改由模型判斷）；③第7節補五種狀態，問題改成比較三筆（哪筆有輸出、算成功嗎、哪筆送出卻沒輸出→看狀態不看文字），短例格多印輸出；④借書比喻從第2節移到第3節並對到tools/list、A、tools/call；⑤第3節補host與client都在client.py、server是server.py、stdio是本機標準輸入輸出不經網路，去程「檢查A」註明第4節；⑥3-1 scope固定Streamlit補原因；⑦第4節「完整版規則」改成「client.py已內建A的完整答案」。每版21格不變。教師導讀格表第3、4、16～18、19列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過（SDK 1.26.0、協定2025-11-25）；`git diff --check`通過。真實API 0次。未在Colab開啟。未commit、未push。
+- 第14週第4節source_id理由改寫已在下一筆完成。
+
+## 第14週修訂版：8-2的record["trace"][-1]說明改寫（2026-12-19，Claude Code依使用者要求）
+
+- 使用者反映8-2的`event = record["trace"][-1]`完全看不懂。改`build_week14_revised.py`的8-2說明格：用三點加例子說明trace是list、`[-1]`取最後一筆、run_agent在呼叫search_official前剛append這次搜尋（8-4④）所以最後一筆就是這次搜尋，以及turn、call_id用在搜尋請求紀錄與候選頁的search_call_id（11-1讀回靠它）。核心模板`week14_agent_core_revised.py`該行補註解「run_agent剛記下的這次搜尋；下面用它的turn與call_id」（只加註解，AST不變）。雙版仍50格，格ID不變。教師導讀第5節31～38列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過；真實API 0次。未commit、未push。
+- 第15週七處說明與第14週第4節source_id理由改寫，都已在之後的紀錄完成。
+
+## 第14週修訂版：六處說明補清楚（2026-12-19，Claude Code依使用者要求）
+
+- 使用者要Claude自行檢查第14週還有哪裡說明不清楚；通讀教師版50格後列出六處，使用者選「全部修改」。改`build_week14_revised.py`：①第4節說明格把「和第13週第6節Skill對照相同」改成直接說明工具四部分，並在規格格前加六個名稱（SCOPES、LIMITS、INSTRUCTIONS、TOOLS、FINAL_FORMAT、STOP_LABELS）的「是什麼／後面哪裡用到」表；②4-1寫明「第13週的A（build_search_task）」，「不必靠A停止」改成「不必靠build_search_task擋下」並註明本週的A是stop_reason；③4-3補「不跟轉址是因為可能被帶到官方網域以外」；④7-2改成「這次又要搜尋時，已搜尋1次→放行（第2次）；已搜尋2次→擋下（第3次）」；⑤8-2補說明`record["trace"][-1]`是run_agent呼叫工具前記下的事件（8-4④）；⑥8-3補trace的kind（tool、blocked、final、stop）與counts七個欄位的意思，對到3-1。程式格全部不變；雙版仍50格，格ID不變。教師導讀第5節8～10、11～13、14～17列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過（mock_api 131、mock_http 21、51條路徑）；`git diff --check`通過。真實API 0次。未commit、未push。
+
+## 第14週修訂版：第6節加入手寫變數對照表（2026-12-19，Claude Code依使用者要求）
+
+- 使用者問第6節的demo_call與demo_observation代表什麼。改`build_week14_revised.py`第6節說明格：先說下一格不呼叫模型也不執行工具，所以用手寫dict代替；加三列對照表（demo_call＝模型提案，來自response.output的function_call；demo_observation＝工具執行結果即「觀察」，格式同第4節讀不到時的回傳；demo_history＝下一輪input，對應run_agent的history，真實版放回完整輸出），再說明demo_history的3筆與call_id配對的意義。程式格不變；雙版仍50格，格ID不變。教師導讀第5節21～22列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過；`git diff --check`通過。真實API 0次。未commit、未push。
+
+## 第15週修訂版：第3節流程圖改成Colab可顯示（2026-12-19，Claude Code依使用者要求）
+
+- 接續第14週第6節的同一問題：Colab不支援Mermaid。改`build_week15_revised.py`第3節「MCP裡誰負責什麼」：Mermaid換成兩行粗體箭頭，去程「host→檢查A與這一步的同意→host裡的MCP client→（stdio：列工具、呼叫工具）→本機server→固定的搜尋候選與手寫片段」，回程「資料交回server→server把結果或錯誤交回client」。角色表與其他內容不變；每版21格不變。教師導讀第4格說明改為「§3 去程／回程箭頭與角色表」。
+- 驗證：清空`OPENAI_*`後build與verify全部通過（SDK 1.26.0、協定2025-11-25）；第14、15週修訂版Notebook與閱讀版都已無Mermaid；`git diff --check`通過。真實API 0次。未在Colab實際開啟確認。第14、15週Codex原版的Mermaid依「原版不改」未動。未commit、未push。
+
+## 第14週修訂版：第6節流程圖改成Colab可顯示（2026-12-19，Claude Code依使用者要求）
+
+- 使用者反映第6節「一次工具來回如何接到下一輪」的流程圖在Colab無法顯示。原因是Colab的Markdown不支援Mermaid。改`build_week14_revised.py`：把Mermaid區塊換成一行粗體箭頭流程「模型選工具→程式檢查提案（A決定擋不擋）→執行白名單工具→用同一個call_id交回觀察→回到模型，選下一步」。雙版仍50格，格ID不變；重建後修訂版Notebook與閱讀版已無Mermaid。`skills/course-material-authoring/references/conventions.md`補一條：Notebook不用Mermaid。
+- 第15週修訂版第3節的Mermaid已在下一筆一起改掉；第14、15週Codex原版也有，依「原版不改」未動。
+- 驗證：清空`OPENAI_*`後build與verify全部通過；`git diff --check`通過。真實API 0次。未在Colab實際開啟確認。未commit、未push（同日第3節、3-1、第5節改寫也還沒commit）。
+
+## 第14週修訂版：第5節離線紀錄改寫（2026-12-19，Claude Code依使用者要求）
+
+- 使用者反映第5節「先看離線紀錄：觀察怎麼決定下一步」不容易理解要做什麼。改`build_week14_revised.py`：第5節改成先說目的，再用五欄欄位表（輪次、模型選擇、參數、觀察、下一步，各附例子）說明每行意思，點出唯一重點「上一輪的觀察決定下一輪的模型選擇」，再給三步驟（執行看正常→改case看其他四種→找出改變做法的那一行）；離線格多印一行欄位名稱；5-1改為「對答案：哪一個觀察改變了下一步」五列表，保留次數兩點，閱讀失敗改為「想一想」並註明五份紀錄都沒有閱讀失敗。雙版仍50格，格ID不變。教師導讀第5節18～20列同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過（mock_api 131、mock_http 21、51條路徑）；`git diff --check`通過。真實API 0次。未commit、未push（同日的第3節比較表與3-1改寫也還沒commit）。
+
+## 第14週修訂版：第3節加入和第13週的比較表（2026-12-19，Claude Code依使用者要求）
+
+- 使用者要求把和第13週的差異說清楚。只改`build_week14_revised.py`第3節（concept格）後重建：原本兩段回想改成第13週固定兩步的一句說明，加上八列比較表（誰決定下一步、工具、一題幾次API、搜尋不夠時、答案依據、最後答案格式、A做什麼、程式怎麼控制），再列兩週相同處、search_official就是第13週第16節的直接搜尋，以及一句話總結「第13週程式排好路線；第14週程式畫好範圍與上限、模型自己選路線」並呼應第13週第5節。雙版仍50格，格ID不變。教師導讀第3、5節同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過；`git diff --check`通過。真實API 0次。未commit、未push（上一筆3-1次數改寫也還沒commit）。
+
+## 第14週修訂版：3-1次數說明改寫（2026-12-19，Claude Code依使用者要求）
+
+- 使用者問3-1「正常與不足兩題最多12次Responses」和「一題最多6次Responses、網頁HTTP最多2次」是否矛盾。兩者不矛盾（一題6次×兩題＝12次），但原文沒寫清楚「一題」與「兩題」的單位；另外6次Responses與2次HTTP其實是不同路徑的上限，同一題不會同時達到。
+- 只改`build_week14_revised.py`的3-1說明格後重建：分成「先算一題」「再算兩題」；說明HTTP最多2次的原因（最多3次工具、第一次一定是搜尋）與兩個上限不會同時發生；路徑表加「搜尋→閱讀→再讀另一頁→回答（HTTP最多）」4／1／5／2，並把原「最多」改為「Responses最多」。雙版仍50格，格ID不變。README第6節與教師導讀第7節同步。
+- 驗證：清空`OPENAI_*`後build與verify全部通過（數字和verify的full路徑5次Responses、3次工具一致）；`git diff --check`通過。真實API 0次。未commit、未push。
+
 ## 第14週修訂版：範圍改由模型判斷，對齊第13週（2026-12-14，Claude Code依使用者要求）
 
 - 使用者問「依第13週的修改，第14週是否要改」。Claude指出第14週仍是「使用者選範圍、問題＋範圍包成JSON、模型照抄scope」，4-1也說錯「build_search_task就是第13週的A」，使用者選方案一（模型判斷）。只改`scripts/templates/week14_agent_core_revised.py`、`build_week14_revised.py`、`verify_week14_revised.py`後重建；雙版仍50格（28文字、22程式），格ID不變。
