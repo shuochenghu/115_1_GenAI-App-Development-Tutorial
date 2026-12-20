@@ -418,7 +418,9 @@ def cells_for(teacher):
 
         這格定義兩個函式：
         - `new_record(question, model)`：建立一題的空白紀錄（下表7個欄位），run_agent一開始呼叫一次。
-        - `run_agent(client, question, model)`：Agent本體，就是第4節那個迴圈的真實版，程式裡用①～④標出四步；回傳本題紀錄。
+        - `run_agent(client, question, model, log_file=None)`：Agent本體，就是第4節那個迴圈的真實版，程式裡用①～④標出四步；回傳本題紀錄。
+          給`log_file`檔名時，會像第4節一樣記下每一輪的【模型回覆】、A的判斷與【工具回覆】，內容完整不截短，**只寫進檔案、不印在畫面**；第8節示範時使用，App不給。
+          失敗時不論有沒有log_file，畫面都會印出停止的原因，例如「引用了沒有讀到原文的頁面：s2」。
 
         run_agent和第4節不同的地方：
         - ①真的問模型，得到【模型回覆】`response`：`tool_choice="auto"`讓模型自己選；最後一輪或擋下後，不給工具。
@@ -448,7 +450,9 @@ def cells_for(teacher):
         - Colab：先執行第2節的Colab金鑰格。
         - 一題最多6次Responses、2次網頁讀取；不會自動重試。
 
-        <font color="#2E7D32">預期觀察：</font>印出每一步、結束原因、Responses次數與答案。模型每次走的路不一定相同。
+        本格用`run_agent(..., log_file="agent_log.txt")`：畫面只印簡短結果，每一輪完整的【模型回覆】、A的判斷與【工具回覆】另外存到`agent_log.txt`（和Notebook同一個資料夾）；在Colab從左側檔案窗格打開。
+
+        <font color="#2E7D32">預期觀察：</font>畫面印出每一步（輪次、工具、參數、已執行或擋下）、結束原因、Responses次數與答案；想看詳細內容就打開agent_log.txt，對照第4節的①～④。模型每次走的路不一定相同；失敗時畫面會印出停止的原因。
     ''')
     code("live", text_block('''
         import os
@@ -469,7 +473,7 @@ def cells_for(teacher):
                     raise ValueError("缺少OPENAI_API_KEY；本機設定.env，Colab先執行金鑰格")
                 model = os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
                 with OpenAI(api_key=api_key, max_retries=0, timeout=60) as client:
-                    agent_record = run_agent(client, question, model)
+                    agent_record = run_agent(client, question, model, log_file="agent_log.txt")
                 for step in agent_record["steps"]:
                     outcome = "擋下：" + step["blocked"] if "blocked" in step else "已執行"
                     print(f"第{step['turn']}輪", step["tool"], step["arguments"], "→", outcome)
@@ -477,6 +481,7 @@ def cells_for(teacher):
                 if agent_record["answer"] is not None:
                     print("答案：", agent_record["answer"]["answer"])
                     print("引用：", agent_record["answer"]["source_ids"])
+                print("每一輪的完整內容（模型回覆、工具回覆）已存到agent_log.txt")
             except (NotImplementedError, AssertionError, ValueError) as exc:
                 print("尚未送出請求：", exc)
         else:

@@ -338,7 +338,25 @@ def check_sdk():
     retry_read = Harness([proposal(), search_result([URL, URL2]), read_proposal(), read_proposal("s2", "r2"), final(ids=["s2"])],
                          pages={URL: (302, "text/html", "redirect")}).invoke()
     assert retry_read["pages"]["s1"]["text"] is None and retry_read["steps"][1]["result"]["ok"] is False
-    print("PASS 真實SDK模擬：正常4次、最多6次、兩次閱讀、直接回答、Python範圍、非官方網址不登記、重複與搜尋已滿擋下、429與逾時不重試")
+    quiet = StringIO()
+    with redirect_stdout(quiet):
+        Harness([proposal(), search_result(), read_proposal(), final()]).invoke()
+    assert quiet.getvalue() == "", "沒給log_file時，成功不應印出任何東西"
+    harness = Harness([proposal(), search_result(), read_proposal(), final()])
+    with tempfile.TemporaryDirectory(dir=TEMP) as folder, workdir(folder):
+        shown = StringIO()
+        with redirect_stdout(shown), patch.object(httpx, "get", harness.get):
+            with harness.factory(api_key="offline-test-placeholder", max_retries=0, timeout=60) as client:
+                functions()["run_agent"](client, TOPIC, "offline-model", log_file="agent_log.txt")
+        log = Path("agent_log.txt").read_text(encoding="utf-8")
+    assert shown.getvalue() == "", "完整過程只寫檔，不印在畫面"
+    assert log.startswith("問題：") and log.count("①【模型回覆】") == 3 and log.count("③【工具回覆】") == 2
+    assert '"text": "測試本文\\n表單內容在提交時送出。"' in log and '"answer": "表單提交時才重新執行。"' in log
+    failed = StringIO()
+    with redirect_stdout(failed):
+        Harness([proposal(), search_result(), final()]).invoke()
+    assert "引用了沒有讀到原文的頁面：s1" in failed.getvalue()
+    print("PASS 真實SDK模擬：完整過程只寫入log_file、失敗必印原因；正常4次、最多6次、兩次閱讀、直接回答、Python範圍、非官方網址不登記、重複與搜尋已滿擋下、429與逾時不重試")
     return normal, repeat
 
 
@@ -484,10 +502,12 @@ def check_notebook_live(namespaces):
     harness = Harness([proposal(), search_result(), read_proposal(), final()])
     loaded = []
     with patch.object(openai, "OpenAI", harness.factory), patch.object(httpx, "get", harness.get), \
-         patch.object(dotenv, "load_dotenv", side_effect=lambda *a, **k: loaded.append(a) or False), redirect_stdout(StringIO()):
+         patch.object(dotenv, "load_dotenv", side_effect=lambda *a, **k: loaded.append(a) or False), redirect_stdout(StringIO()), \
+         tempfile.TemporaryDirectory(dir=TEMP) as folder, workdir(folder):
         ns = namespaces[True]
         exec(source, ns)
         assert ns["agent_record"]["stop"] == "answered" and ("week14_agent_lite/.env",) in loaded
+        assert "③【工具回覆】" in Path("agent_log.txt").read_text(encoding="utf-8")
         harness.queue.append("timeout")
         exec(source, ns)
         assert ns["agent_record"]["stop"] == "api_error"
@@ -498,7 +518,7 @@ def check_notebook_live(namespaces):
             with patch.dict(os.environ, {"OPENAI_API_KEY": key}):
                 exec(source, ns)
                 assert ns["agent_record"] is None and len(harness.api_calls) == before
-    print("PASS Notebook真實分支：讀App資料夾.env、成功與逾時；缺key、佔位key與A未完成都0次")
+    print("PASS Notebook真實分支：讀App資料夾.env、完整過程寫入agent_log.txt、成功與逾時；缺key、佔位key與A未完成都0次")
 
 
 def check_files():

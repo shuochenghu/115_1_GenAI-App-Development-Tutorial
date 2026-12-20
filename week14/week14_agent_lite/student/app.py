@@ -218,7 +218,7 @@ def check_call(call, record):
     if call.name == "read_official_page" and set(arguments) == {"source_id"}:
         if arguments["source_id"] in record["pages"]:   # 只能讀搜尋登記過的代號
             return arguments
-    raise ValueError("invalid")
+    raise ValueError(f"工具提案不合規格：{call.name} {call.arguments}")
 
 
 def check_answer(answer, record):
@@ -231,12 +231,12 @@ def check_answer(answer, record):
     回傳：檢查通過的answer；不合格就丟出ValueError。
     """
     if set(answer) != {"status", "answer", "source_ids"} or answer["status"] not in {"answered", "insufficient"}:
-        raise ValueError("invalid")
+        raise ValueError("答案的欄位或status不合格式")
     if answer["status"] == "answered" and not answer["source_ids"]:
-        raise ValueError("invalid")
+        raise ValueError("answered卻沒有引用任何頁面")
     for source_id in answer["source_ids"]:
         if record["pages"].get(source_id, {}).get("text") is None:
-            raise ValueError("invalid")
+            raise ValueError(f"引用了沒有讀到原文的頁面：{source_id}")
     return answer
 
 
@@ -252,12 +252,15 @@ def new_record(question, model):
             "answer": None, "stop": None, "api_calls": 0}
 
 
-def run_agent(client, question, model):
+def run_agent(client, question, model, log_file=None):
     """Agent本體：把四步接成有上限的迴圈，最多4輪、最多6次Responses。
 
     作用：每一輪①問模型下一步 ②用A檢查 ③執行工具 ④把結果交回模型；模型回答就結束。
-    輸入：client是OpenAI連線，question是使用者的問題，model是模型名稱。
+    輸入：client是OpenAI連線，question是使用者的問題，model是模型名稱；
+         log_file是檔名時，把每一輪完整的【模型回覆】、A的判斷與【工具回覆】寫進這個檔案，
+         不印在畫面上（Notebook示範用，App不給）。
     回傳：本題紀錄（new_record建立的dict）；成功、資料不足或失敗都會回傳，結束原因寫在stop。
+         失敗時一律在畫面印出停止的原因，方便除錯。
     """
     if not question.strip():
         raise ValueError("問題不能空白")
@@ -266,6 +269,15 @@ def run_agent(client, question, model):
     history = [{"role": "user", "content": question.strip()}]
     done = set()                    # 執行過的「工具＋參數」，用來判斷重複
     tools_open = True               # 被A擋下一次後關閉，之後只能回答
+
+    def log(text):                  # 有給log_file才寫：完整內容寫進檔案，不截短、不印在畫面
+        if log_file:
+            with open(log_file, "a", encoding="utf-8") as file:
+                file.write(text + "\n")
+
+    if log_file:
+        open(log_file, "w", encoding="utf-8").close()   # 每題重新寫一份
+    log(f"問題：{record['question']}")
 
     try:
         for turn in range(1, LIMITS["turns"] + 1):
@@ -281,14 +293,16 @@ def run_agent(client, question, model):
                 max_output_tokens=1800, store=False,
             )
             if response.status != "completed":
-                raise ValueError("invalid")
+                raise ValueError(f"回應未完成：{response.status}")
             calls = [item for item in response.output if item.type == "function_call"]
+            reply = f"{calls[0].name} {calls[0].arguments}" if calls else "回答\n" + response.output_text
+            log(f"\n第{turn}輪 ①【模型回覆】{reply}")
             if not calls:               # 沒有工具提案，就是最後答案
                 record["answer"] = check_answer(json.loads(response.output_text), record)
                 record["stop"] = record["answer"]["status"]
                 break
             if not allow:               # 沒給工具卻提出工具（第4輪一定在這裡或上面結束）
-                raise ValueError("invalid")
+                raise ValueError("沒有提供工具，模型仍提出工具")
             call = calls[0]
             arguments = check_call(call, record)
 
@@ -303,6 +317,7 @@ def run_agent(client, question, model):
                 step["blocked"] = reason
                 # 擋下：不執行工具，result改成程式寫的擋下原因
                 result = {"blocked": reason, "message": "程式已擋下，沒有執行；請只用已有資料回答"}
+                log(f"②A：擋下（{reason}），工具不執行")
             else:
                 # ③ 執行工具，得到【工具回覆】result
                 done.add(action)
@@ -311,15 +326,20 @@ def run_agent(client, question, model):
                 else:
                     result = read_official_page(arguments["source_id"], record)
                 step["result"] = result
+                log("②A：放行\n③【工具回覆】\n" + json.dumps(result, ensure_ascii=False, indent=2))
 
             # ④ 把【模型回覆】和【工具回覆】一起放進history，下一輪模型才看得到
             history += response.output
             history.append({"type": "function_call_output", "call_id": call.call_id,
                             "output": json.dumps(result, ensure_ascii=False)})
-    except APIError:
+    except APIError as exc:
         record["stop"] = "api_error"
-    except (ValueError, KeyError, TypeError):
+        print("API失敗，沒有自動重試：", exc)
+        log(f"API失敗，沒有自動重試：{exc}")
+    except (ValueError, KeyError, TypeError) as exc:
         record["stop"] = "invalid"
+        print(f"不合規格而停止（{type(exc).__name__}）：{exc}")
+        log(f"不合規格而停止（{type(exc).__name__}）：{exc}")
     return record
 
 QUESTION = '在Streamlit表單裡，修改輸入值和按下提交按鈕，分別何時讓程式重新執行？請找官方依據。'
