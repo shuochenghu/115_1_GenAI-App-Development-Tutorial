@@ -11,6 +11,7 @@
 - 使用者同意驗證可用真實API，但本機沒有任何`.env`或OPENAI_API_KEY環境變數，無法實跑。`live_week14_lite.py`已寫好：需加`--yes`、只讀`week14_agent_lite/.env`、兩題最多12次Responses＋4次網頁讀取，結果存`sample_data/real_records.json`，重建後顯示在8-1並由verify用full_check檢查。
 - 後續（同日）：第4節迴圈全貌格每輪分行印出「①【模型回覆】」「②A」「③【工具回覆】」「④交回」，變數改名`model_replies`、`tool_reply`、`reason`；第4節說明加入三種標籤對照表（本格名稱→第7節run_agent的`response`、`result`、`reason`），7-2與run_agent註解同步標出【模型回覆】【工具回覆】。重建與verify通過，真實API 0次。
 - 後續（同日）：record第一次出現在6-1，於6-1開頭加入「先認識record」：7欄位的型別、內容、誰寫入（含steps的turn／tool／arguments／result或blocked、pages的url／text、answer三欄），以及搜尋→閱讀→回答的完整JSON範例與兩點說明；7-2表格前註明細節見6-1。格數不變（34格），重建與verify通過。
+- 後續（2026-12-20）：run_agent加參數`log_file=None`：給檔名時，每一輪完整的【模型回覆】、A判斷與【工具回覆】（不截短）只寫進該檔、不印在畫面；第8節真實格用`log_file="agent_log.txt"`，畫面保留原本的逐步摘要（輪次、工具、參數、已執行／擋下）與結果，詳細內容只在檔案；App不給。失敗時不論有沒有log_file都在畫面印出停止原因；check_call、check_answer、未完成等ValueError改成具體訊息（例如「引用了沒有讀到原文的頁面：s2」）。原本試做的verbose（印到畫面、截200字）依使用者改變心意改成寫檔。verify新增：無log_file成功時0輸出、有log_file時畫面0輸出且檔案內容完整、失敗印原因、Notebook真實格在暫存資料夾寫agent_log.txt。重建與verify通過，真實API 0次。
 - 未測：真實API、Colab、Streamlit Cloud、真人瀏覽器、試教。未commit、未push。
 
 ## 第14週修訂版：第4節兩個工具比較表（2026-12-19，Claude Code依使用者要求）
