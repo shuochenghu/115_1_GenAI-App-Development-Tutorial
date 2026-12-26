@@ -1,347 +1,390 @@
-"""第15週修訂版：靜態／離線檢查與真正MCP SDK本機stdio整合，禁止外網。
+"""第15週修訂版驗證（完整MCP教材）；0次付費API、不連外網。
 
-預設要求全部通過；--offline-only只驗離線子集，不冒充SDK通過。
---record-backup在真正整合成功後保存本次傳輸預錄。安裝套件不在測試內執行。
+要用裝了mcp==2.4.1的獨立環境執行（專案.venv是1.26.0，留給Codex首版）：
+    <環境>/Scripts/python.exe -X utf8 scripts/verify_week15_revised.py
+五部分互相獨立，預設同時執行；--part 名稱可以只跑一部分。
 """
 import argparse
 import ast
-from contextlib import redirect_stdout
-import copy
-import hashlib
-import importlib.util
-from io import StringIO
+import asyncio
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
 import re
 import runpy
-import socket
 import subprocess
 import sys
 import tempfile
-
-from notebook_cell_notes import check_dependency_notes
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = runpy.run_path(str(ROOT / "scripts/build_week15_revised.py"))
-PACKAGE = BUILD["PACKAGE"]
-STATS = {"offline_assertions": 0, "sdk_sessions": 0, "tools/list": 0, "tools/call": 0,
-         "mock_api": 0, "paid_api": 0, "external_http": 0}
-# Windows asyncio的本機socketpair可能需要loopback；禁止所有非loopback連線與DNS。
-GUARD = '''import os, socket
-for key in list(os.environ):
-    if key.startswith("OPENAI_"):
-        del os.environ[key]
-original_connect = socket.socket.connect
-original_connect_ex = socket.socket.connect_ex
-original_sendto = socket.socket.sendto
-def blocked_connect(self, address):
-    if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in ("127.0.0.1", "::1"):
-        raise AssertionError("第15週測試禁止對外網路")
-    return original_connect(self, address)
-def blocked_connect_ex(self, address):
-    if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in ("127.0.0.1", "::1"):
-        raise AssertionError("第15週測試禁止對外網路")
-    return original_connect_ex(self, address)
-def no_dns(*args, **kwargs):
-    raise AssertionError("第15週測試禁止DNS")
-def blocked_sendto(self, data, *args):
-    address = args[-1]
-    if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in ("127.0.0.1", "::1"):
-        raise AssertionError("第15週測試禁止外部UDP")
-    return original_sendto(self, data, *args)
-socket.socket.connect = blocked_connect
-socket.socket.connect_ex = blocked_connect_ex
-socket.socket.sendto = blocked_sendto
-socket.getaddrinfo = no_dns
+PARTS = ("static", "sdk", "model", "notebook", "app")
+# 只允許本機連線（Notebook核心與asyncio需要），其他連線與DNS一律報錯。
+GUARD = '''
+import os, socket
+for _key in [k for k in os.environ if k.startswith("OPENAI_")]:
+    del os.environ[_key]
+def _guard(original):
+    def connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in ("127.0.0.1", "::1"):
+            raise AssertionError("測試禁止對外連線")
+        return original(self, address)
+    return connect
+socket.socket.connect = _guard(socket.socket.connect)
+socket.socket.connect_ex = _guard(socket.socket.connect_ex)
+_resolve = socket.getaddrinfo
+def _local_only(host, *args, **kwargs):
+    if host not in ("127.0.0.1", "::1", "localhost", None):
+        raise AssertionError("測試禁止DNS")
+    return _resolve(host, *args, **kwargs)
+socket.getaddrinfo = _local_only
+'''
+# 假的Responses服務：依plan逐次回覆，並記下每次請求。真的OpenAI SDK＋httpx.MockTransport。
+MOCK = '''
+import json as _json
+import httpx as _httpx
+import openai as _openai
+_RealOpenAI = _openai.OpenAI
+sent = []
+def tool_call(name, arguments):
+    return {"type": "function_call", "id": "fc_1", "call_id": f"call_{len(sent)}", "name": name,
+            "arguments": arguments if isinstance(arguments, str) else _json.dumps(arguments), "status": "completed"}
+def message(text):
+    return {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+            "content": [{"type": "output_text", "text": text, "annotations": []}]}
+def mock_openai(plan):
+    plan = list(plan)
+    def handler(request):
+        sent.append(_json.loads(request.content))
+        item = plan.pop(0)
+        if isinstance(item, int):
+            return _httpx.Response(item, json={"error": {"message": "mock", "type": "mock"}})
+        if item == "timeout":
+            raise _httpx.ReadTimeout("mock", request=request)
+        status = "incomplete" if item == "incomplete" else "completed"
+        output = [] if item == "incomplete" else [item]
+        return _httpx.Response(200, json={"id": "resp_1", "object": "response", "created_at": 0, "model": "mock",
+            "status": status, "output": output, "parallel_tool_calls": False, "tool_choice": "auto", "tools": []})
+    def factory(**kwargs):
+        assert kwargs.get("max_retries") == 0 and kwargs.get("timeout") == 60
+        kwargs["http_client"] = _httpx.Client(transport=_httpx.MockTransport(handler))
+        return _RealOpenAI(**kwargs)
+    return factory
 '''
 
 
-def require(condition, message="檢查失敗"):
-    STATS["offline_assertions"] += 1
-    assert condition, message
+def build():
+    return SimpleNamespace(**runpy.run_path(str(ROOT / "scripts/build_week15_revised.py")))
 
 
-def function_ast(source, name):
-    return next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == name)
+def books(b):
+    return {role: json.loads((b.WEEK / f"{b.TITLE}_{role}.ipynb").read_text(encoding="utf-8"))["cells"]
+            for role in ("學生版", "教師版")}
 
 
-def rule_namespace(teacher):
-    ns = {}
-    exec(BUILD["TEACHER_A"] if teacher else BUILD["STUDENT_A"], ns)
-    exec(BUILD["CHECK_A"], ns)
+def source(cell):
+    return "".join(cell["source"])
+
+
+def function_dump(text, name, drop_decorators=True):
+    node = next(n for n in ast.walk(ast.parse(text)) if getattr(n, "name", None) == name)
+    if drop_decorators:
+        node.decorator_list = []
+    return ast.dump(node)
+
+
+def part_static():
+    from notebook_cell_notes import check_dependency_notes
+    b = build()
+    for path, content in b.generated_files().items():
+        assert path.read_text(encoding="utf-8") == content, f"產物和build不同步：{path}"
+    both = books(b)
+    assert [c["id"] for c in both["學生版"]] == [c["id"] for c in both["教師版"]]
+    differ = [s["id"].removeprefix(b.PREFIX) for s, t in zip(both["學生版"], both["教師版"]) if s != t]
+    assert differ == ["cover", "a", "b", "review"], differ
+    for role, cells in both.items():
+        assert len({c["id"] for c in cells}) == len(cells)
+        check_dependency_notes(cells, b.PREFIX, b.CELL_NOUNS, direct_prereq=True)
+        for cell in cells:
+            text = source(cell)
+            assert "\ufffd" not in text and "???" not in text and "sk-" not in text and "mermaid" not in text
+            if cell["cell_type"] == "code":
+                compile(text, cell["id"], "exec", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+                assert re.match(r"# 用途：.+；先備：.+；(0|最多3)次API", text), cell["id"]
+                assert cell["outputs"] == [] and cell["execution_count"] is None
+                for flag in re.findall(r"^(?:INSTALL|LOAD|RUN)_\w+ = (\w+)", text, re.M):
+                    assert flag == "False", cell["id"]
+            else:
+                assert len(re.findall(r"^#{1,3} ", text, re.M)) <= 1, ("一格一個標題", cell["id"])
+    joined = {role: "\n".join(source(c) for c in cells if c["cell_type"] == "code") for role, cells in both.items()}
+    for role, folder in (("學生版", "student"), ("教師版", "teacher")):
+        server = (b.PACKAGE / folder / "server.py").read_text(encoding="utf-8")
+        app = (b.PACKAGE / folder / "app.py").read_text(encoding="utf-8")
+        for name in ("search_rules", "get_contact", "catalog", "rule_text", "explain_rule"):
+            assert function_dump(joined[role], name) == function_dump(server, name), name
+        for name in ("allow_tool", "check_b", "run_tool", "to_openai_tool", "ask_model"):
+            assert function_dump(joined[role], name) == function_dump(app, name), name
+        assert (folder == "student") == ("NotImplementedError(\"請完成A" in server) == ("NotImplementedError(\"請完成B" in app)
+        assert "print(" not in server, "stdio server不能print"
+    assert "教師" not in joined["學生版"] and "教師參考答案" not in "".join(map(source, both["學生版"]))
+    ignored = (b.PACKAGE / ".gitignore").read_text(encoding="utf-8")
+    assert ".env\n" in ignored and "secrets.toml" in ignored
+    documents = [*b.WEEK.glob("*修訂版*.md"), b.PACKAGE / "README.md"]
+    links = 0
+    for document in documents:
+        for target in re.findall(r"\]\((?!https?:|#)([^)#]+)", document.read_text(encoding="utf-8")):
+            assert (document.parent / target).exists(), f"{document.name}的連結不存在：{target}"
+            links += 1
+    return f"雙版各{len(both['教師版'])}格、共用函式AST相同、{links}個連結有效"
+
+
+def notebook_namespace(b, role):
+    """依序執行定義格，取得Notebook裡的函式（不跑連線格）。"""
+    ns = {"json": json}
+    for cell in books(b)[role]:
+        if cell["id"].removeprefix(b.PREFIX) in ("data", "server", "a", "b", "run-tool", "ask"):
+            exec(source(cell), ns)
+        elif cell["id"].removeprefix(b.PREFIX) == "b-check":
+            exec(source(cell), ns)
     return ns
 
 
-def fails(call):
-    try:
-        call()
-    except (AssertionError, ValueError, NotImplementedError):
-        return True
-    return False
+async def check_server(target, teacher):
+    from mcp import Client
+    async with Client(target) as client:
+        assert client.server_info.name == "青嵐宿舍規定" and client.protocol_version == "2026-07-28"
+        tools = (await client.list_tools()).tools
+        assert [t.name for t in tools] == ["search_rules", "get_contact"]
+        assert tools[0].input_schema["required"] == ["keyword"]
+        good = await client.call_tool("search_rules", {"keyword": "訪客 漏水"})
+        assert not good.is_error and len(json.loads(good.content[0].text)["matches"]) == 2
+        empty = await client.call_tool("search_rules", {"keyword": "游泳池"})
+        assert not empty.is_error and json.loads(empty.content[0].text) == {"matches": []}
+        for name, arguments in (("search_rules", {"keyword": " "}), ("search_rules", {}), ("delete_rules", {})):
+            assert (await client.call_tool(name, arguments)).is_error
+        contact = await client.call_tool("get_contact", {"topic": "緊急報修"})
+        assert contact.is_error is not teacher
+        if teacher:
+            assert "分機100" in contact.content[0].text
+            assert "沒有這個主題" in (await client.call_tool("get_contact", {"topic": "停車"})).content[0].text
+        catalog = (await client.read_resource("rules://catalog")).contents[0].text
+        assert catalog.count("、") == 4
+        assert "凌晨0點30分" in (await client.read_resource("rules://門禁時間")).contents[0].text
+        prompt = await client.get_prompt("explain_rule", {"title": "訪客規定"})
+        assert "交誼廳" in prompt.messages[0].content.text
 
 
-def tool_data(result):
-    """解析成功工具的SDK外層；本週只接受JSON物件，不把錯誤文字當結果。"""
-    if result.get("isError") is not False:
-        raise ValueError("工具執行失敗，不能解析為成功資料")
-    data = result.get("structuredContent")
-    if data is None:
-        # SDK 1.26.0對server目前的 -> dict註記只產生文字content。
-        content = result.get("content", [])
-        if len(content) != 1 or content[0].get("type") != "text":
-            raise ValueError("本週工具須回傳一個JSON文字區塊")
+def part_sdk():
+    from mcp import StdioServerParameters
+    b = build()
+
+    async def run_all():
+        for folder in ("teacher", "student"):
+            path = b.PACKAGE / folder / "server.py"
+            memory = runpy.run_path(str(path))["server"]
+            stdio = StdioServerParameters(command=sys.executable, args=[str(path)])
+            await asyncio.gather(check_server(memory, folder == "teacher"), check_server(stdio, folder == "teacher"))
+    asyncio.run(run_all())
+    return "雙版server在記憶體與stdio都通過（4個連線）"
+
+
+def part_model():
+    from mcp import Client
+    b = build()
+    ns = notebook_namespace(b, "教師版")
+    # B：完整答案通過，三種常見錯解都要被抓到。
+    assert ns["check_b"](ns["allow_tool"]) == 6
+    for wrong in (lambda n, a: None, lambda n, a: n in ns["ALLOWED_TOOLS"], lambda n, a: a):
         try:
-            data = json.loads(content[0]["text"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError("工具文字不是合法JSON") from error
-    if not isinstance(data, dict):
-        raise ValueError("工具資料須為JSON物件")
-    return data
+            ns["check_b"](wrong)
+        except AssertionError:
+            continue
+        raise AssertionError("B的錯解沒有被抓到")
+    mock = {}
+    exec(MOCK, mock)
+    server = runpy.run_path(str(b.PACKAGE / "teacher/server.py"))["server"]
+    call, say, sent = mock["tool_call"], mock["message"], mock["sent"]
+    search, contact = call("search_rules", {"keyword": "漏水"}), call("get_contact", {"topic": "緊急報修"})
+    both = {"search_rules", "get_contact"}
+    cases = [  # 名稱、排定的回覆、同意的工具、結束原因、請求數、每步status
+        ("兩個工具", [search, contact, say("請打分機100")], both, "answered", 3, ["ok", "ok"]),
+        ("直接回答", [say("資料不足")], both, "answered", 1, []),
+        ("沒同意", [contact, say("無法查詢")], {"search_rules"}, "answered", 2, ["blocked"]),
+        ("不在白名單", [call("daily_notice", {}), say("無法查詢")], both | {"daily_notice"}, "answered", 2, ["blocked"]),
+        ("server回錯誤", [call("get_contact", {"topic": "停車"}), say("沒有")], both, "answered", 2, ["error"]),
+        ("最後一次還要工具", [search, contact, search], both, "invalid", 3, ["ok", "ok"]),
+        ("參數不是JSON", [call("search_rules", "{壞")], both, "invalid", 1, []),
+        ("空白回答", [say(" ")], both, "invalid", 1, []),
+        ("未完成", ["incomplete"], both, "invalid", 1, []),
+        ("429", [429], both, "api_error", 1, []),
+        ("第二次逾時", [search, "timeout"], both, "api_error", 2, ["ok"]),
+    ]
+
+    async def run_case(plan, approved):
+        with mock["mock_openai"](plan)(api_key="test", max_retries=0, timeout=60) as openai_client:
+            async with Client(server) as client:
+                return await ns["ask_model"](openai_client, client, "漏水怎麼辦", "mock", approved)
+    total = 0
+    for name, plan, approved, stop, count, statuses in cases:
+        sent.clear()
+        record = asyncio.run(run_case(plan, approved))
+        total += len(sent)
+        assert (record["stop"], record["api_calls"], len(sent)) == (stop, count, count), (name, record)
+        assert [s["status"] for s in record["steps"]] == statuses, (name, record)
+        assert (record["answer"] is not None) == (stop == "answered"), name
+        assert all(body["store"] is False and body["parallel_tool_calls"] is False for body in sent)
+        assert [t["name"] for t in sent[0]["tools"]] == ["search_rules", "get_contact"]
+        if count == 3:
+            assert sent[2]["tools"] == [] and sent[2]["tool_choice"] == "none"
+        if statuses and count > 1:   # 工具結果要接在同一個call_id後面交回
+            proposal, output = sent[1]["input"][1:3]
+            assert proposal["call_id"] == output["call_id"] and output["output"] == record["steps"][0]["text"], name
+    return f"{len(cases)}種模型情境通過，模擬Responses {total}次"
 
 
-def offline_checks():
-    payload = {"ok": True, "excerpt": "手寫片段"}
-    text_result = {"isError": False, "structuredContent": None,
-                   "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
-    require(tool_data(text_result) == payload)
-    require(tool_data({"isError": False, "structuredContent": payload}) == payload)
-    for bad in (
-        dict(text_result, isError=True), dict(text_result, content=[]),
-        dict(text_result, content=text_result["content"] * 2),
-        dict(text_result, content=[{"type": "image"}]),
-        dict(text_result, content=[{"type": "text", "text": "非JSON"}]),
-        dict(text_result, content=[{"type": "text", "text": "null"}]),
-        dict(text_result, structuredContent=[]),
-    ):
-        require(fails(lambda: tool_data(bad)), "錯誤工具結果未被攔下")
-    for path, source in BUILD["generated_files"]().items():
-        require(path.read_text(encoding="utf-8") == source, f"生成來源不同步：{path}")
-    books = [json.loads((BUILD["WEEK"] / f'{BUILD["TITLE"]}_{role}.ipynb').read_text(encoding="utf-8"))
-             for role in ("學生版", "教師版")]
-    for teacher, book in enumerate(books):
-        cells = book["cells"]
-        require(len(cells) == 21 and sum(c["cell_type"] == "code" for c in cells) == 6)
-        require(len({c["id"] for c in cells}) == len(cells))
-        check_dependency_notes(cells, "w15r-", BUILD["CELL_NOUNS"])
-        ns = {}
-        with redirect_stdout(StringIO()):
-            for cell in cells:
-                source = "".join(cell["source"])
-                require(cell["id"].startswith("w15r-") and "\ufffd" not in source and "???" not in source)
-                if cell["cell_type"] != "code":
-                    continue
-                ast.parse(source)
-                require(bool(re.match(r"# 用途：.+；先備：.+；0次API", source.splitlines()[0])))
-                require(cell["outputs"] == [] and cell["execution_count"] is None)
-                exec(compile(source, cell["id"], "exec"), ns)
-        require(len(ns["a_checks"]) == (6 if teacher else 0))
-        target = PACKAGE / ("client.py" if teacher else "client_student.py")
-        rule = next(c for c in cells if c["id"] == "w15r-a")
-        require(ast.dump(function_ast("".join(rule["source"]), "allow_tool")) ==
-                ast.dump(function_ast(target.read_text(encoding="utf-8"), "allow_tool")), "A的AST不一致")
-    differing = [a["id"] for a, b in zip(books[0]["cells"], books[1]["cells"]) if a != b]
-    require(differing == ["w15r-a", "w15r-b-note"], str(differing))
-    complete, student = rule_namespace(True), rule_namespace(False)
-    require(len(complete["check_a"](complete["allow_tool"])) == 6)
-    require(fails(lambda: student["check_a"](student["allow_tool"])))
-    # 三種典型錯解：只print、忽略同意、未知工具也放行。
-    wrong = [lambda name, approved: None,
-             lambda name, approved: name in {"search_official", "read_official_page"},
-             lambda name, approved: approved]
-    for bad in wrong:
-        require(fails(lambda: complete["check_a"](bad)))
-    for args in [(None, True), ("search_official", 1)]:
-        require(fails(lambda: complete["allow_tool"](*args)))
-    # 工具本體離線測試：取實際server函式但移除SDK裝飾器，不宣稱這是MCP整合。
-    server_source = (PACKAGE / "server.py").read_text(encoding="utf-8")
-    nodes = []
-    for name in ("search_official", "read_official_page"):
-        node = copy.deepcopy(function_ast(server_source, name))
-        node.decorator_list = []
-        nodes.append(node)
-    ns = {"sources": {}, "FIXTURE": BUILD["FIXTURE"], "hashlib": hashlib}
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), "server-functions", "exec"), ns)
-    require(fails(lambda: ns["read_official_page"]("s1")))
-    for query in ("", "a" * 81, "https://example.com", "www.example.com", "forms\nmore", "forms\rmore", "\nforms", "forms\n"):
-        require(fails(lambda: ns["search_official"](query, "Streamlit")))
-    require(fails(lambda: ns["search_official"]("forms", "Python")))
-    require(ns["search_official"]("forms", "Streamlit")["candidates"][0]["source_id"] == "s1")
-    page = ns["read_official_page"]("s1")
-    require(page["sha256"] == hashlib.sha256(page["excerpt"].encode("utf-8")).hexdigest())
-    require(fails(lambda: ns["read_official_page"]("s9")))
-    require(ns["search_official"]("unknown topic", "Streamlit")["candidates"] == [])
-    require(fails(lambda: ns["read_official_page"]("s1")))
-    for path in [*PACKAGE.glob("*.py"), *BUILD["TEMPLATES"].glob("week15*_revised.py"), Path(__file__), ROOT / "scripts/build_week15_revised.py"]:
-        source = path.read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and (target.id.startswith("RUN_") or target.id == "SAVE_TEACHER_RECORD"):
-                        require(isinstance(node.value, ast.Constant) and node.value.value is False)
-    for path in [*BUILD["WEEK"].glob("*.md"), PACKAGE / "README.md"]:
-        text = path.read_text(encoding="utf-8")
-        require("\ufffd" not in text and "???" not in text)
-        for link in re.findall(r"\]\(([^)]+)\)", text):
-            if not re.match(r"https?://|#", link):
-                require((path.parent / link.split("#")[0]).exists(), f"壞連結：{path} {link}")
-    require(not list(BUILD["WEEK"].rglob("app.py")))
+def run_kernel(cells, folder):
+    """在真的Jupyter核心依序執行，回傳每格的(輸出文字, 錯誤)。"""
+    from jupyter_client.manager import start_new_kernel
+    manager, client = start_new_kernel(kernel_name="python3", cwd=str(folder))
+    results = []
+    try:
+        for text in cells:
+            outputs, errors = [], []
+
+            def collect(message):
+                content = message["content"]
+                if message["msg_type"] == "stream" and content["name"] == "stdout":
+                    outputs.append(content["text"])
+                if message["msg_type"] == "error":
+                    errors.append(f"{content['ename']}: {content['evalue']}")
+            client.execute_interactive(text, timeout=60, output_hook=collect)
+            results.append(("".join(outputs), errors))
+    finally:
+        client.stop_channels()
+        manager.shutdown_kernel(now=True)
+    return results
 
 
-async def integration(record_backup):
-    import asyncio
-    from importlib.metadata import version
-    from unittest.mock import patch
-    from mcp import ClientSession
-    require(version("mcp") == BUILD["SDK_VERSION"], "MCP SDK版本不符合requirements")
-    spec = importlib.util.spec_from_file_location("w15r_client", PACKAGE / "client.py")
-    client = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(client)
-    original_list, original_call = ClientSession.list_tools, ClientSession.call_tool
+def part_notebook():
+    from concurrent.futures import ThreadPoolExecutor
+    b = build()
 
-    async def counted_list(self, *args, **kwargs):
-        STATS["tools/list"] += 1
-        STATS["sdk_sessions"] += 1
-        return await original_list(self, *args, **kwargs)
+    def run_role(role):
+        cells = [c for c in books(b)[role] if c["cell_type"] == "code"]
+        tags = [c["id"].removeprefix(b.PREFIX) for c in cells]
+        real = source(cells[tags.index("real")]).replace("RUN_MODEL = False", "RUN_MODEL = True")
+        plan = '[tool_call("search_rules", {"keyword": "漏水"}), tool_call("get_contact", {"topic": "緊急報修"}), message("請打分機100")]'
+        extra = [MOCK + f'\n_openai.OpenAI = mock_openai({plan})\nimport os\nos.environ["OPENAI_API_KEY"] = "test"', real,
+                 'print(len(sent))\nif "record" in globals():\n    Path("mcp_record.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")',
+                 source(cells[tags.index("readback")]),
+                 'if "record" in globals():\n    Path("mcp_record.json").write_text(json.dumps({**record, "approved": []}), encoding="utf-8")',
+                 source(cells[tags.index("readback")])]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            results = run_kernel([GUARD, *map(source, cells), *extra], folder)[1:]
+        out = dict(zip(tags, results))
+        assert not [(t, e) for t, (_, e) in out.items() if e], (role, out)
+        for tag, expected in {"connect": "2026-07-28", "list": "search_rules", "call": "緊急報修 →", "error": "is_error = True",
+                              "resource": "門禁時間、訪客規定", "prompt": "三句話", "message": '"isError": false',
+                              "outside": ".env", "real": "RUN_MODEL=False", "readback": "還沒有mcp_record.json"}.items():
+            assert expected in out[tag][0], (role, tag, out[tag])
+        after = results[len(cells):]
+        if role == "教師版":
+            assert "A通過" in out["a-check"][0] and "'get_contact']" in out["a-check"][0]
+            assert "B通過： 6" in out["b-check"][0] and "③ 執行結果： ok" in out["offline"][0]
+            assert "結束原因： answered ；Responses共 3 次" in after[1][0], after[1]
+            assert after[2][0].strip() == "3" and "紀錄檢查通過" in after[3][0], after
+            assert after[5][1] and "沒同意" in after[5][1][0], "讀回沒有抓到竄改"
+        else:   # 學生版沒完成TODO時，只提示、不連鎖出錯，也不送請求
+            assert "A還沒完成" in out["a-check"][0] and "B還沒完成" in out["b-check"][0]
+            assert "③ 停止" in out["offline"][0]
+            assert "尚未送出請求" in after[1][0] and after[2][0].strip() == "0", after
+        return len(cells)
+    with ThreadPoolExecutor(2) as pool:
+        counts = list(pool.map(run_role, ("教師版", "學生版")))
+    return f"雙版各{counts[0]}格在Jupyter核心依序執行通過"
 
-    async def counted_call(self, *args, **kwargs):
-        STATS["tools/call"] += 1
-        return await original_call(self, *args, **kwargs)
 
-    async def demo(**kwargs):
-        with redirect_stdout(StringIO()):
-            return await asyncio.wait_for(client.run_demo(**kwargs), timeout=60)
+def part_app():
+    import openai
+    from streamlit.testing.v1 import AppTest
+    os.environ["OPENAI_API_KEY"] = ""     # 先設成空字串，load_dotenv就不會讀進本機.env的真金鑰
+    b = build()
+    mock = {}
+    exec(MOCK, mock)
+    sent = mock["sent"]
 
-    with patch.object(ClientSession, "list_tools", counted_list), patch.object(ClientSession, "call_tool", counted_call):
-        normal = await demo(consent=True)
-        require(normal["counts"]["tools/call"] == 3 and normal["protocol"])
-        tools = {t["name"]: t for t in normal["events"][0]["tools"]}
-        require(set(tools) == {"search_official", "read_official_page"})
-        require(set(tools["search_official"]["inputSchema"]["required"]) == {"search_query", "scope"})
-        require(tools["read_official_page"]["inputSchema"]["required"] == ["source_id"])
-        calls = [e for e in normal["events"] if e["kind"] == "tools/call"]
-        require([e["isError"] for e in calls] == [False, False, True])
-        search = tool_data(calls[0]["result"])
-        require(search["ok"] is True and search["candidates"][0]["source_id"] == "s1")
-        data = tool_data(calls[1]["result"])
-        require(data["ok"] is True and data["source_id"] == "s1")
-        require(data["excerpt"] == BUILD["FIXTURE"]["page"]["excerpt"])
-        require(data["sha256"] == hashlib.sha256(data["excerpt"].encode("utf-8")).hexdigest())
-        # S4：片段裡的注入句原樣回傳，host之後的事件不因它多出任何呼叫。
-        require(BUILD["INJECTION"] in data["excerpt"])
-        require(fails(lambda: tool_data(calls[2]["result"])), "s9錯誤不可當成功資料")
-        last = normal["events"][-1]
-        require(last["kind"] == "blocked" and last["name"] == "unknown_tool" and last["reason"] == "unknown_tool")
-        require(len(normal["events"]) == 5)  # 1次列工具＋3次呼叫＋1次擋下
-        before_unknown = STATS["tools/call"]
-        unknown = await demo(consent=True, actions=[("unknown_tool", {})])
-        require(unknown["events"][-1]["reason"] == "unknown_tool" and STATS["tools/call"] == before_unknown)
-        before = STATS["tools/call"]
-        declined = await demo(consent=False)
-        require(declined["counts"]["tools/call"] == 0 and STATS["tools/call"] == before)
-        require([e["reason"] for e in declined["events"] if e["kind"] == "blocked"] == ["not_approved"] * 4)
-        require(declined["session"] != normal["session"])
-        # M1：4次合法呼叫，第4次必須被call_limit擋下，SDK實際只收到3次。
-        before_limit = STATS["tools/call"]
-        limited = await demo(consent=True, actions=[
-            ("search_official", {"search_query": "forms", "scope": "Streamlit"}),
-            ("read_official_page", {"source_id": "s1"}),
-            ("read_official_page", {"source_id": "s1"}),
-            ("read_official_page", {"source_id": "s1"})])
-        require(limited["counts"]["tools/call"] == 3 and STATS["tools/call"] == before_limit + 3)
-        require(limited["events"][-1]["kind"] == "blocked" and limited["events"][-1]["reason"] == "call_limit")
-        # 先A後上限：已滿3次時，未知工具仍記unknown_tool，合法工具才記call_limit。
-        require(client.block_reason(client.allow_tool, "unknown_tool", True, 3) == "unknown_tool")
-        require(client.block_reason(client.allow_tool, "read_official_page", True, 3) == "call_limit")
-        require(client.block_reason(client.allow_tool, "search_official", False, 0) == "not_approved")
-        require(client.block_reason(client.allow_tool, "search_official", True, 2) is None)
-        # Notebook第5節事件顯示格要能讀真正的SDK紀錄。
-        with tempfile.TemporaryDirectory() as folder:
-            record_path = Path(folder, "record.json")
-            record_path.write_text(json.dumps(normal, ensure_ascii=False), encoding="utf-8")
-            teacher_book = json.loads((BUILD["WEEK"] / f'{BUILD["TITLE"]}_教師版.ipynb').read_text(encoding="utf-8"))
-            cell = "".join(next(c for c in teacher_book["cells"] if c["id"] == "w15r-events")["source"])
-            cell = cell.replace('Path("mcp_demo_revised/prerecorded_mcp_events.json")', f"Path({str(record_path)!r})")
-            shown = StringIO()
-            with redirect_stdout(shown):
-                exec(compile(cell, "w15r-events", "exec"), {})
-            output = shown.getvalue()
-            for expected in ("列工具：", "isError = True", "原因代號 unknown_tool", BUILD["INJECTION"]):
-                require(expected in output, f"事件顯示格缺少：{expected}")
-        # 未完成及三種錯解都要在連線前停止；觀察SDK計數，不能只看手寫紀錄。
-        student = rule_namespace(False)
-        for rule in (student["allow_tool"], lambda n, a: None,
-                     lambda n, a: n in {"search_official", "read_official_page"}, lambda n, a: a):
-            before_all = STATS.copy()
-            blocked = await demo(rule=rule, consent=True)
-            require(blocked["counts"]["tools/call"] == 0 and STATS["tools/call"] == before_all["tools/call"])
-            require(blocked["events"] == [{"kind": "blocked", "reason": "a_not_ready"}])
-            require(STATS["tools/list"] == before_all["tools/list"])
-        # 新程序讀不到前次s1；server來源隔離是真正傳輸測試。
-        fresh = await demo(consent=True, actions=[("read_official_page", {"source_id": "s1"})])
-        require(fresh["events"][1]["isError"] is True)
-        invalid = await demo(consent=True, actions=[
-            ("search_official", {"search_query": "https://bad.example", "scope": "Streamlit"}),
-            ("search_official", {"search_query": "forms", "scope": "Python"})])
-        require(all(e["isError"] for e in invalid["events"] if e["kind"] == "tools/call"))
-        # 同一session的搜尋重新登記，後一題不能讀前一題的來源。
-        reset = await demo(consent=True, actions=[
-            ("search_official", {"search_query": "forms", "scope": "Streamlit"}),
-            ("search_official", {"search_query": "unrelated", "scope": "Streamlit"}),
-            ("read_official_page", {"source_id": "s1"})])
-        require(reset["events"][-1]["isError"] is True)
-    if record_backup:
-        normal["original_mode"] = normal["mode"]
-        normal["mode"] = "預錄：真正本機stdio傳輸／fixture手寫結果，非本次課堂連線"
-        (PACKAGE / "prerecorded_mcp_events.json").write_text(
-            json.dumps(normal, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return normal["protocol"]
+    def start(folder):
+        app = AppTest.from_file(str(b.PACKAGE / folder / "app.py"), default_timeout=40).run()
+        assert not app.exception, app.exception
+        return app
+
+    def click(app, label):
+        next(button for button in app.button if button.label == label).click()
+        app.run()
+        assert not app.exception, app.exception
+
+    def button(app, label):
+        return next(item for item in app.button if item.label == label)
+    openai.OpenAI = mock["mock_openai"]([])
+    app = start("teacher")
+    assert list(app.dataframe[0].value["名稱"]) == ["search_rules", "get_contact"]
+    assert button(app, "送出問題").disabled and not button(app, "執行工具").disabled
+    app.text_input(key="tool_value").input("漏水")
+    click(app, "執行工具")
+    assert "已擋下" in app.code[0].value                      # 沒勾同意
+    app.checkbox(key="manual_ok").check()
+    click(app, "執行工具")
+    assert "緊急報修" in app.code[0].value
+    app.selectbox(key="tool_name").select("get_contact").run()
+    app.text_input(key="tool_value").input("停車")
+    click(app, "執行工具")
+    assert "沒有這個主題" in app.code[0].value and not sent
+    app.checkbox(key="api_on").check().run()
+    click(app, "送出問題")
+    assert "缺少OPENAI_API_KEY" in app.error[0].value and not sent
+    os.environ["OPENAI_API_KEY"] = "test-secret"
+    openai.OpenAI = mock["mock_openai"]([mock["tool_call"]("search_rules", {"keyword": "漏水"}), mock["message"]("請聯絡櫃台")])
+    click(app, "送出問題")
+    assert app.success[0].value == "請聯絡櫃台" and len(sent) == 2
+    app.run()
+    assert len(sent) == 2, "rerun不能重送"
+    assert "test-secret" not in json.dumps(app.session_state.record)
+    openai.OpenAI = mock["mock_openai"]([429])
+    click(app, "送出問題")
+    assert not app.success and app.session_state.record["stop"] == "api_error"
+    app.text_area(key="question").input("  ")
+    click(app, "送出問題")
+    assert "不能空白" in app.error[0].value and len(sent) == 3
+    student = start("student")
+    assert student.warning and button(student, "執行工具").disabled and button(student, "送出問題").disabled
+    return "教師版與學生版App操作通過（真的啟動stdio server）"
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--offline-only", action="store_true")
-    parser.add_argument("--record-backup", action="store_true")
-    args = parser.parse_args()
-    for key in list(os.environ):
-        if key.startswith("OPENAI_"):
-            del os.environ[key]
-    temp_root = ROOT / "output/week15_revised_checks"
-    temp_root.mkdir(parents=True, exist_ok=True)
-    (temp_root / ".gitignore").write_text("*\n", encoding="utf-8")
-    with tempfile.TemporaryDirectory(dir=temp_root) as folder:
-        # sitecustomize會在stdio子程序載入；與主程序使用同一套外網封鎖。
-        Path(folder, "sitecustomize.py").write_text(GUARD, encoding="utf-8")
-        os.environ["PYTHONPATH"] = folder
-        exec(compile(GUARD, "network-guard", "exec"), {})
-        require(not any(k.startswith("OPENAI_") for k in os.environ))
-        # 驗證子程序確實載入封鎖與清理，不只檢查父程序或手寫計數。
-        child_env = dict(os.environ, OPENAI_WEEK15R_SENTINEL="fixture-not-a-key")
-        probe = '''import os, socket
-assert not any(k.startswith("OPENAI_") for k in os.environ)
-try:
-    socket.socket().connect(("192.0.2.1", 443))
-except AssertionError:
-    print("guard-active")
-else:
-    raise AssertionError("子程序外網未封鎖")
-'''
-        child = subprocess.run([sys.executable, "-X", "utf8", "-c", probe], env=child_env,
-                               capture_output=True, text=True, timeout=15)
-        require(child.returncode == 0 and "guard-active" in child.stdout, "stdio子程序網路隔離未生效")
-        offline_checks()
-        if args.offline_only:
-            print("PASS：靜態／離線子集；未執行MCP SDK整合。", json.dumps(STATS, ensure_ascii=False))
-            return
-        if importlib.util.find_spec("mcp") is None:
-            print("FAIL：離線子集通過，但缺MCP SDK。請在.venv安裝mcp==" + BUILD["SDK_VERSION"] + "後重跑。")
-            print(json.dumps(STATS, ensure_ascii=False))
-            raise SystemExit(1)
-        import asyncio
-        protocol = asyncio.run(integration(args.record_backup))
-        print("PASS：全部通過；SDK", BUILD["SDK_VERSION"], "協定", protocol)
-        print(json.dumps(STATS, ensure_ascii=False))
+    parser.add_argument("--part", choices=PARTS)
+    part = parser.parse_args().part
+    if version("mcp") != "2.4.1":
+        sys.exit(f"需要mcp==2.4.1的獨立環境，目前是{version('mcp')}；建立方式見week15/week15_mcp_revised/README.md")
+    if part:
+        exec(GUARD, {})
+        print(f"{part}：{globals()['part_' + part]()}")
+        return
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")} | {"PYTHONDONTWRITEBYTECODE": "1"}
+    jobs = {name: subprocess.Popen([sys.executable, "-X", "utf8", __file__, "--part", name], env=env, cwd=ROOT,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace") for name in PARTS}
+    failed = []
+    for name, job in jobs.items():
+        out, err = job.communicate(timeout=240)
+        if job.returncode:
+            failed.append(name)
+            print(f"[失敗] {name}\n{err[-3500:]}")
+        else:
+            print("[通過]", out.strip().splitlines()[-1])
+    if failed:
+        sys.exit("未通過：" + "、".join(failed))
+    print("第15週修訂版全部通過；付費API 0次、外網0次。")
 
 
 if __name__ == "__main__":

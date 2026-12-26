@@ -1,0 +1,29 @@
+{
+  "question": "寢室天花板漏水了，規定怎麼處理？要怎麼聯絡？",
+  "model": "gpt-5.4-mini",
+  "approved": [
+    "get_contact",
+    "search_rules"
+  ],
+  "steps": [
+    {
+      "tool": "search_rules",
+      "arguments": {
+        "keyword": "漏水"
+      },
+      "status": "ok",
+      "text": "{\"matches\":[{\"title\":\"緊急報修\",\"text\":\"漏水、停電、門鎖故障或有安全疑慮時，不要只填線上表單，請立即聯絡一樓櫃台。\"}]}"
+    },
+    {
+      "tool": "get_contact",
+      "arguments": {
+        "topic": "緊急報修"
+      },
+      "status": "ok",
+      "text": "{\"unit\":\"一樓櫃台\",\"how\":\"分機100，24小時有人值班\"}"
+    }
+  ],
+  "answer": "寢室天花板漏水屬於**緊急報修**，規定是：\n\n- **不要只填線上表單**\n- **請立即聯絡一樓櫃台**\n\n聯絡方式：\n- **一樓櫃台**\n- **分機 100**\n- **24 小時有人值班**\n\n如果你要，我也可以幫你整理成一句可直接傳給櫃台的訊息。",
+  "stop": "answered",
+  "api_calls": 3
+}

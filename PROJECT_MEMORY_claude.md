@@ -2,6 +2,18 @@
 
 此檔用來保存可隨專案移動的工作狀態，方便在不同電腦或不同 AI 工具中接續處理。請勿在此檔寫入 API key、密碼、信用卡、學生個資或其他機密資料。
 
+## 第15週修訂版改為完整MCP教材（2026-12-26，Claude Code依使用者要求）
+
+- 使用者要求第15週能完整介紹MCP（為什麼需要、原理與架構），像前面各週用ipynb逐格說明、用`app.py`整合；同意規劃`week15/第15週_修訂版_MCP完整教材規劃.md`後，在既有修訂版上改寫。
+- **SDK與協定**：改用`mcp==2.4.1`、2026-07-28版協定（`MCPServer`、`Client`；沒有initialize握手）。**需要獨立環境**（建立方式見App的README）；專案`.venv`維持1.26.0給Codex首版。
+- Notebook雙版各58格（21格程式），檔名不變：第2節為什麼需要MCP、第3節架構與原理（角色圖、兩層、8步流程、和Tool Calling／Agent的關係）、4～7節server／連線／錯誤／三種能力、8節A＝`get_contact`、9節底層訊息、10節B＝`allow_tool`、11節接模型（一題最多3次Responses）、12節App與讀回。
+- 新增App`week15/week15_mcp_revised/`（teacher／student各有`server.py`、`app.py`；教師版app 226行、server 62行；資料為期末範例的虛構青嵐宿舍）。共用函式寫在`scripts/templates/week15_mcp_*_revised.py`，build取出放進Notebook。
+- 移除舊修訂版的`mcp_demo_revised/`、B判讀紀錄、專題上線驗收表（可從Git找回）；部署與驗收改看`final_project/`。Codex首版檔案不動。
+- 標註工具不認得頂層await，只在`build_week15_revised.py`內處理；共用模組`notebook_cell_notes.py`沒有改，第9～13週不用重建。
+- 驗證：`verify_week15_revised.py`五部分同時執行（static、sdk、model、notebook、app），依App的requirements版本全部通過；11種模型情境、19次模擬Responses；內建瀏覽器看過三個分頁並成功呼叫工具。**Codex首版`verify_week15.py`現在會失敗**：它檢查week15不能有`app.py`；首版檔案未變，依「原版不改」沒有改腳本，待使用者決定。
+- 真實API（同日，使用者同意並放好App的`.env`）：新增`scripts/live_week15_revised.py`（需`--yes`），跑1題共3次Responses（gpt-5.4-mini）：`search_rules`「漏水」→`get_contact`「緊急報修」→回答，內容都有工具結果支持；剛好用滿上限。紀錄`week15/live_check_record.json`，不含金鑰。
+- 未測：真實模型的資料不足／沒同意／範圍外情況、Colab、Streamlit Cloud啟動stdio server、試教。未commit、未push。
+
 ## 期末專題SDD做法與製作範例（2026-12-21，Claude Code依使用者要求）
 
 - 決定（使用者）：課程上到第14週；本週公布期末專題做法，學生實作一週，**第16週課堂報告**；第15週（MCP）來不及上，改為自主學習。期末用SDD（規格驅動開發），**允許學生用AI寫程式**，結果**必須部署到Streamlit Community Cloud**。
